@@ -228,7 +228,7 @@ router.put('/users/location', protect, async (req, res) => {
 // نظام البحث عن المستخدمين
 // ==========================================
 
-const { cachedCount } = require('../../utils/countCache');
+const { cachedCount, countExcluding } = require('../../utils/countCache');
 // البحث بالاسم: الفهرس المفروض، وحدّ عدد النتائج الذي يبقى الجلب به أسرع من خطة الترتيب
 const NAME_SEARCH_INDEX = 'search_active_name';
 const NAME_SEARCH_HINT_MAX = 500;
@@ -457,6 +457,12 @@ router.get('/users/search', protect, async (req, res) => {
         // مفتاح كاش العدّ: المستخدم + كل معاملات الطلب عدا الصفحة
         const { page: _p, ...countParams } = req.query;
         const countKey = `search:${req.user._id}:${JSON.stringify(countParams)}`;
+        // بلا بحث بالاسم/البريد/المعرّف: عدّ مشترك بين المستخدمين ناقص استثناءاتي (utils/countCache.countExcluding)
+        const sharedCountable = !filter.name && !filter.email && typeof filter._id !== 'string';   // _id نصّ = بحث بالمعرّف
+        const countSearch = () => countExcluding(User, filter, [req.user._id, ...excludedIds], {
+            sharedKey: `search:all:${JSON.stringify(countParams)}`,
+            userKey: `${countKey}:excluded`
+        });
 
         // ✅ عيّنة عشوائية (لاقتراحات صفحة البحث) — مستخدمون مختلفون كل مرة
         //
@@ -495,7 +501,9 @@ router.get('/users/search', protect, async (req, res) => {
             //    وهو عدٌّ بالفهرس (~٣٠٠ms) لا جلب مستندات — أرخص بكثير من
             //    الـ $sample الذي حلّ محلّه.
             // الرقم نفسه لكل فتحة لصفحة البحث — يُحفظ 10 دقائق لكل مستخدم وفلاتره
-            totalUsers = await cachedCount(countKey, () => User.countDocuments(filter));
+            totalUsers = sharedCountable
+                ? await countSearch()
+                : await cachedCount(countKey, () => User.countDocuments(filter));
 
             return res.status(200).json({
                 success: true,
@@ -589,7 +597,9 @@ router.get('/users/search', protect, async (req, res) => {
                 catch (_) { return User.countDocuments(filter); }      // قاعدة بلا الفهرس (تطوير)
             };
             // الصفحات التالية للبحث نفسه تعيد العدّ ذاته — يُحفظ دقيقتين
-            totalUsers = await cachedCount(countKey, countOnce, nameSearch ? 120 : 600);
+            totalUsers = sharedCountable
+                ? await countSearch()
+                : await cachedCount(countKey, countOnce, nameSearch ? 120 : 600);
 
             const findQuery = User.find(filter)
                 .select('name email profileImage birthDate gender country bio isOnline isActive lastLogin verification.isVerified isPremium stealthMode showAge showCountry role')
