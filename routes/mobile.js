@@ -456,6 +456,7 @@ router.get('/users/search', protect, async (req, res) => {
             const pipeline = [
                 {
                     $geoNear: {
+                        key: 'location',   // ⚠️ إلزامي: فهرسا 2dsphere على location (القديم + geo_discover) — بدونه يرفض MongoDB الاستعلام
                         near: { type: 'Point', coordinates: [lng, lat] },
                         distanceField: 'distance',
                         maxDistance: maxDist,
@@ -519,6 +520,7 @@ router.get('/users/search', protect, async (req, res) => {
             const countPipeline = [
                 {
                     $geoNear: {
+                        key: 'location',   // ⚠️ إلزامي: فهرسا 2dsphere على location (القديم + geo_discover) — بدونه يرفض MongoDB الاستعلام
                         near: { type: 'Point', coordinates: [lng, lat] },
                         distanceField: 'distance',
                         maxDistance: maxDist,

@@ -813,6 +813,7 @@ router.get('/cards', protect, async (req, res) => {
             const geoUsers = await User.aggregate([
                 {
                     $geoNear: {
+                        key: 'location',   // ⚠️ إلزامي: فهرسا 2dsphere على location (القديم + geo_discover) — بدونه يرفض MongoDB الاستعلام
                         near: currentUser.location,
                         distanceField: 'distance',
                         query: filter,
