@@ -234,6 +234,14 @@ messageSchema.index(
     { name: 'game.status_1_game.updatedAt_1', partialFilterExpression: { type: 'game' } }
 );
 
+// ✅ «مُسلَّمة عند الاتصال» (markPendingMessagesDelivered في server.js) — جزئي على status:'sent' وحدها (~0.75%).
+//    بدونه كان كل اتصال سوكت يقرأ كل رسائل محادثات المستخدم من القرص (حتى 21ث؛ 4100ث/يوم، ٢٧ نوفمبر ٢٠٢٦).
+//    ⚠️ الاسم والخيارات مطابقة لما أُنشئ يدوياً في الإنتاج.
+messageSchema.index(
+    { conversation: 1, createdAt: -1 },
+    { name: 'conversation_1_createdAt_-1_sent', partialFilterExpression: { status: 'sent' } }
+);
+
 // ✅ كنس الفيديو المؤقت (utils/disappearingMedia.js) والحدّ اليومي — جزئي على الفيديو وحده.
 //    ⚠️ الاسم والخيارات مطابقة لما أُنشئ يدوياً في الإنتاج.
 messageSchema.index(
