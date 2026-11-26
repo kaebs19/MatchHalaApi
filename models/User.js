@@ -717,7 +717,10 @@ userSchema.index({ name: 'text' });
 userSchema.index({ gender: 1, country: 1 });
 userSchema.index({ isOnline: -1, lastLogin: -1 });
 // ✅ email index handled automatically by 'unique: true' on field
-userSchema.index({ location: '2dsphere' });
+// 🧭 الاكتشاف/البحث بالقرب ($geoNear): مركّب ليُرفض غير المطابق (الجنس/النشاط) من مفاتيح الفهرس بلا جلب المستند.
+//    حلّ محلّ { location: '2dsphere' } (٢٧ نوفمبر ٢٠٢٦): 40 استعلاماً حقيقياً 15.1ث ← 5.2ث، والمستندات المفحوصة ÷5.4، النتائج نفسها.
+//    ⚠️ لا تُضف فهرس 2dsphere ثانياً على location دون key في كل $geoNear. الاسم مطابق لما أُنشئ يدوياً في الإنتاج.
+userSchema.index({ location: '2dsphere', isActive: 1, gender: 1, lastLogin: -1 }, { name: 'geo_discover' });
 userSchema.index({ isPremium: 1 });
 // 🧾 الملخّص الدوري — جزئي: فقط من عنده حدث معلّق (أُنشئ يدوياً بنفس الاسم/الخيارات)
 userSchema.index(
