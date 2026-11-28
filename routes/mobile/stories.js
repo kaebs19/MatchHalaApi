@@ -1009,6 +1009,7 @@ async function removeFromArchive(userId, ids) {
     rows.forEach(r => storyArchive.removeFile(r.ownerArchiveFile));
     if (rows.length) {
         await Story.updateMany({ _id: { $in: rows.map(r => r._id) } }, { $set: { archiveRemovedAt: new Date(), ownerArchiveFile: null } });
+        await storyArchive.pullFromHighlights(rows.map(r => r._id));
     }
     return rows.map(r => String(r._id));
 }

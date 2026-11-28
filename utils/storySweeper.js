@@ -23,6 +23,8 @@ async function endStory(story, status) {
         { $set: { status, imageUrl: null, archivedPath, endedAt: new Date(), ...(keep ? { ownerArchiveFile } : { ownerArchive: false }) } }
     );
     await StoryView.deleteMany({ story: story._id });
+    // ⭐ حذفها صاحبها أو المشرف ← تخرج من المميّزة (المنتهية تبقى فيها من الأرشيف)
+    if (!keep) await require('./storyArchive').pullFromHighlights([story._id]);
 }
 
 async function sweepExpiredStories() {

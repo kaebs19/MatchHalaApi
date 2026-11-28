@@ -14,6 +14,14 @@ const ARCHIVE_DIR = path.join(__dirname, '..', 'private', 'story-archive');
 const EPHEMERAL_DIR = path.join(__dirname, '..', 'uploads', 'ephemeral');
 const TOKEN_WINDOW_MS = 6 * 60 * 60 * 1000;
 
+/** إخراج قصص من كل المجموعات المميّزة، وحذف المجموعات التي فرغت */
+async function pullFromHighlights(storyIds) {
+    if (!storyIds?.length) return;
+    const StoryHighlight = require('../models/StoryHighlight');
+    await StoryHighlight.updateMany({ stories: { $in: storyIds } }, { $pull: { stories: { $in: storyIds } } });
+    await StoryHighlight.deleteMany({ stories: { $size: 0 } });
+}
+
 const secret = () => process.env.JWT_SECRET || 'dev-secret';
 
 /** ينسخ صورة القصة للأرشيف قبل أن ينقلها الكنس — يُرجع اسم الملف أو null */
@@ -64,7 +72,8 @@ async function purgeUser(userId) {
     if (rows.length) {
         await Story.updateMany({ _id: { $in: rows.map(r => r._id) } }, { $set: { archiveRemovedAt: new Date(), ownerArchiveFile: null } });
     }
+    await require('../models/StoryHighlight').deleteMany({ user: userId });
     return rows.length;
 }
 
-module.exports = { ARCHIVE_DIR, EPHEMERAL_DIR, keepCopy, filePath, removeFile, imagePath, verify, purgeUser };
+module.exports = { ARCHIVE_DIR, EPHEMERAL_DIR, pullFromHighlights, keepCopy, filePath, removeFile, imagePath, verify, purgeUser };

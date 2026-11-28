@@ -10,6 +10,7 @@ router.use('/', require('./conversations'));
 router.use('/', require('./messages'));
 router.use('/', require('./liveLocation'));
 router.use('/', require('./games'));
+router.use('/', require('./storyHighlights'));
 router.use('/', require('./stories'));
 router.use('/', require('./stickers'));
 router.use('/', require('./notifications'));

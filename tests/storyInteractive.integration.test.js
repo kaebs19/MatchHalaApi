@@ -76,6 +76,7 @@ test('القصص التفاعلية والجمهور', { skip: !hasMongod && 'mo
 
     const app = express();
     app.use(express.json());
+    app.use('/api/mobile', require('../routes/mobile/storyHighlights'));
     app.use('/api/mobile', require('../routes/mobile/stories'));
     server = app.listen(0);
     base = `http://127.0.0.1:${server.address().port}/api/mobile`;
@@ -209,6 +210,76 @@ test('القصص التفاعلية والجمهور', { skip: !hasMongod && 'mo
         assert.equal(all.body.data.deleted.length, 1);
         assert.equal((await call('GET', '/stories/archive', { user: ids.stranger })).body.data.total, 0);
         await call('DELETE', `/stories/${re.body.data.story._id}`, { user: ids.stranger });
+    });
+
+    await t.test('المميّزة: إنشاء من نشطة ومؤرشفة، الجمهور، الحجب، الحظر، والحذف', async () => {
+        const Story = require('../models/Story');
+        const { endStory } = require('../utils/storySweeper');
+        const u = ids.friend;   // مالك المجموعة (صديق owner، غريب عن stranger)
+        const pub = await call('POST', '/stories', { user: u, form: { image: png } });           // بلا archive
+        const fr = await call('POST', '/stories', { user: u, form: { image: png, audience: 'friends', archive: '1' } });
+        const txt = await call('POST', '/stories/text', { user: u, json: { text: 'نص', background: 1 } });
+        const [a, b, c] = [pub, fr, txt].map(r => r.body.data.story._id);
+
+        const bad = await call('POST', '/stories/highlights', { user: u, json: { title: 'ضيفني سناب abc_123', storyIds: [a] } });
+        assert.equal(bad.status, 422);
+        const notMine = await call('POST', '/stories/highlights', { user: ids.stranger, json: { title: 'سرقة', storyIds: [a] } });
+        assert.equal(notMine.status, 400);
+
+        const cr = await call('POST', '/stories/highlights', { user: u, json: { title: 'صيف', storyIds: [a, b, c] } });
+        assert.equal(cr.status, 201, JSON.stringify(cr.body));
+        const hid = cr.body.data.highlight._id;
+        assert.equal(cr.body.data.highlight.count, 3);
+        // التثبيت يعلّم النشطة للأرشيف ← تبقى صورتها بعد الانتهاء
+        assert.equal((await Story.findById(a).lean()).ownerArchive, true);
+        for (const id of [a, b, c]) await endStory(await Story.findById(id), 'expired');
+
+        const forStranger = await call('GET', `/users/${u}/highlights`, { user: ids.stranger });
+        assert.equal(forStranger.body.data.highlights[0].count, 2);   // «الأصدقاء» مخفية عنه
+        const forFriend = await call('GET', `/users/${u}/highlights`, { user: ids.owner });
+        assert.equal(forFriend.body.data.highlights[0].count, 3);
+        const open = await call('GET', `/stories/highlights/${hid}`, { user: ids.stranger });
+        assert.equal(open.status, 200);
+        const img = open.body.data.stories.find(x => x._id === a).imageUrl.replace(/^https?:\/\/[^/]+/, '').replace('/api/mobile', '');
+        assert.equal((await call('GET', img, { user: 'none' })).status, 200);
+
+        // الحجب بالبلاغات يُخفيها عن الآخرين ويبقيها لصاحبها
+        await Story.updateOne({ _id: a }, { $set: { heldAt: new Date() } });
+        assert.equal((await call('GET', `/users/${u}/highlights`, { user: ids.stranger })).body.data.highlights[0].count, 1);
+        const mine = await call('GET', '/stories/highlights/me', { user: u });
+        assert.equal(mine.body.data.highlights[0].count, 3);
+        await Story.updateOne({ _id: a }, { $set: { heldAt: null } });
+
+        // الحظر: لا شيء
+        await User.collection.updateOne({ _id: u }, { $set: { blockedUsers: [ids.stranger] } });
+        assert.equal((await call('GET', `/users/${u}/highlights`, { user: ids.stranger })).body.data.highlights.length, 0);
+        assert.equal((await call('GET', `/stories/highlights/${hid}`, { user: ids.stranger })).status, 404);
+        await User.collection.updateOne({ _id: u }, { $set: { blockedUsers: [] } });
+
+        // تعديل الاسم والترتيب
+        const ed = await call('PATCH', `/stories/highlights/${hid}`, { user: u, json: { title: 'صيف ٢٠٢٦', storyIds: [c, a] } });
+        assert.equal(ed.status, 200);
+        assert.deepEqual(ed.body.data.highlight.storyIds, [c, a]);
+
+        // الحذف من الأرشيف يُخرجها من المجموعة، وآخر قصة ← المجموعة تُحذف
+        await call('POST', '/stories/archive/delete', { user: u, json: { ids: [c] } });
+        assert.deepEqual((await call('GET', '/stories/highlights/me', { user: u })).body.data.highlights[0].storyIds, [a]);
+        await call('POST', '/stories/archive/delete', { user: u, json: { ids: [a] } });
+        assert.equal((await call('GET', '/stories/highlights/me', { user: u })).body.data.highlights.length, 0);
+
+        // الحدّ: 3 للمجاني
+        const s2 = await call('POST', '/stories', { user: u, form: { image: png } });
+        const sid = s2.body.data.story._id;
+        for (let i = 0; i < 3; i++) assert.equal((await call('POST', '/stories/highlights', { user: u, json: { title: 'م' + i, storyIds: [sid] } })).status, 201);
+        const over = await call('POST', '/stories/highlights', { user: u, json: { title: 'زائدة', storyIds: [sid] } });
+        assert.equal(over.status, 429);
+        assert.equal(over.body.code, 'HIGHLIGHT_LIMIT');
+        // حذف القصة النشطة بيد صاحبها ← تخرج من كل المجموعات
+        await call('DELETE', `/stories/${sid}`, { user: u });
+        assert.equal((await call('GET', '/stories/highlights/me', { user: u })).body.data.highlights.length, 0);
+        const { purgeUser } = require('../utils/storyArchive');
+        await purgeUser(u);
+        require('fs').rmSync(require('../utils/storyArchive').ARCHIVE_DIR, { recursive: true, force: true });
     });
 
     await t.test('حذف دفعة: قصصي فقط، وقصة غيري تبقى', async () => {
