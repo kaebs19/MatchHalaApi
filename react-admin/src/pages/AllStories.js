@@ -15,7 +15,8 @@ import './AllStories.css';
 
 const TABS = [
     { key: 'held', label: '⏸ محجوبة', params: { held: '1' }, blur: true, statKey: 'held' },
-    { key: 'reported', label: '🚩 مُبلَّغ عنها', params: { reported: '1' }, blur: true, statKey: 'reported' },
+    // العدد في الرأس للظاهرة وحدها، والقائمة تشمل المنتهية (دليل) — فلا عدد على التبويب
+    { key: 'reported', label: '🚩 مُبلَّغ عنها', params: { reported: '1' }, blur: true },
     { key: 'active', label: '🟢 نشطة', params: { status: 'active' }, statKey: 'active' },
     { key: 'highlighted', label: '⭐ في المميّزة', params: { status: 'highlighted' }, statKey: 'highlighted' },
     { key: 'archived', label: '🗂️ في الأرشيف', params: { status: 'archived' } },
@@ -79,6 +80,8 @@ export default function AllStories({ onViewUserDetail, onCountChange }) {
         // eslint-disable-next-line
     }, [tab, page, query]);
 
+    // تبديل التبويب يمسح القائمة السابقة — كانت تُعرض (أو «لا قصص هنا») حتى يصل الردّ
+    useEffect(() => { setData(null); setSelected(new Set()); }, [tab, query]);
     useEffect(() => { load(); setSelected(new Set()); }, [load]);
 
     const toggle = (id) => setSelected(prev => {
@@ -144,7 +147,7 @@ export default function AllStories({ onViewUserDetail, onCountChange }) {
                 {stats && (
                     <div className="as-stats">
                         <span><b>{stats.held}</b> محجوبة</span>
-                        <span><b>{stats.reported}</b> مُبلَّغ عنها</span>
+                        <span><b>{stats.reported}</b> مُبلَّغ عنها (ظاهرة)</span>
                         <span><b>{stats.active}</b> نشطة</span>
                         <span><b>{stats.highlighted}</b> في المميّزة</span>
                     </div>
@@ -182,7 +185,7 @@ export default function AllStories({ onViewUserDetail, onCountChange }) {
 
             {loading && !data ? <LoadingSpinner /> : (
                 <>
-                    {items.length === 0 && <p className="as-muted as-empty">لا قصص هنا 🎉</p>}
+                    {items.length === 0 && !loading && <p className="as-muted as-empty">لا قصص هنا 🎉</p>}
                     <div className={`as-grid ${loading ? 'is-loading' : ''}`}>
                         {items.map(s => (
                             <div key={s._id} className={`as-card ${selected.has(s._id) ? 'is-selected' : ''} ${isLive(s) ? '' : 'is-ended'}`}>
