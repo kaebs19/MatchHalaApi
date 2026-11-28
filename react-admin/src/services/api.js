@@ -995,3 +995,7 @@ export const bulkStoriesAdmin = async (ids, action) => {
     const response = await api.post('/admin/stories/bulk', { ids, action });
     return response.data;
 };
+export const getStoriesInsightsAdmin = async (days = 30) => {
+    const response = await api.get('/admin/stories/insights', { params: { days } });
+    return response.data;
+};

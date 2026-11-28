@@ -81,6 +81,21 @@ test('كل القصص (لوحة التحكم)', { skip: !hasMongod && 'mongod غ
         assert.equal(weird.status, 200);
     });
 
+    await t.test('الإحصاءات: الأعداد وكل أيام الفترة والساعات', async () => {
+        const r = await call('GET', '/insights?days=7');
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        const d = r.body.data;
+        assert.equal(d.totals.stories, 3);
+        assert.equal(d.totals.posters, 1);
+        assert.equal(d.totals.text, 3);
+        assert.equal(d.totals.held, 1);
+        assert.equal(d.daily.length, 7);
+        assert.equal(d.daily.reduce((a, x) => a + x.stories, 0), 3);
+        assert.equal(d.byHour.reduce((a, x) => a + x, 0), 3);
+        assert.equal(d.topPosters[0].name, 'صاحب');
+        assert.equal(d.totals.highlights, 1);
+    });
+
     await t.test('إظهار المنتهية المحجوبة', async () => {
         const r = await call('POST', `/${expiredHl._id}/release`);
         assert.equal(r.status, 200);

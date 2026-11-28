@@ -11,6 +11,7 @@ import LoadingSpinner from '../components/LoadingSpinner';
 import Pagination from '../components/Pagination';
 import { formatDateTime } from '../utils/formatters';
 import { getImageUrl, getDefaultAvatar } from '../config';
+import StoryStatsPanel from './StoryStatsPanel';
 import './AllStories.css';
 
 const TABS = [
@@ -20,7 +21,9 @@ const TABS = [
     { key: 'active', label: '🟢 نشطة', params: { status: 'active' }, statKey: 'active' },
     { key: 'highlighted', label: '⭐ في المميّزة', params: { status: 'highlighted' }, statKey: 'highlighted' },
     { key: 'archived', label: '🗂️ في الأرشيف', params: { status: 'archived' } },
-    { key: 'all', label: 'الكل', params: {} }
+    { key: 'all', label: 'الكل', params: {} },
+    // 📊 لوحة الإحصاءات بدل القائمة
+    { key: 'stats', label: '📊 الإحصاءات', params: null }
 ];
 
 const STATUS_LABEL = { active: 'نشطة', expired: 'منتهية', deleted: 'حذفها صاحبها', removed: 'حذفها المشرف' };
@@ -64,6 +67,7 @@ export default function AllStories({ onViewUserDetail, onCountChange }) {
     const current = TABS.find(t => t.key === tab);
 
     const load = useCallback(async () => {
+        if (!current.params) { setLoading(false); return; }
         setLoading(true);
         try {
             const [list, st] = await Promise.all([
@@ -162,13 +166,15 @@ export default function AllStories({ onViewUserDetail, onCountChange }) {
                         </button>
                     ))}
                 </div>
-                <form className="as-search" onSubmit={e => { e.preventDefault(); setQuery(q.trim()); setPage(1); }}>
+                {current.params && <form className="as-search" onSubmit={e => { e.preventDefault(); setQuery(q.trim()); setPage(1); }}>
                     <input value={q} onChange={e => setQ(e.target.value)} placeholder="ابحث في نصّ القصص…" />
                     {query && <button type="button" onClick={() => { setQ(''); setQuery(''); setPage(1); }}>✕</button>}
-                </form>
+                </form>}
             </div>
 
-            {liveIds.length > 0 && (
+            {!current.params && <StoryStatsPanel onViewUserDetail={onViewUserDetail} />}
+
+            {current.params && liveIds.length > 0 && (
                 <div className="as-bulk">
                     <label>
                         <input type="checkbox" checked={allSelected}
@@ -183,7 +189,7 @@ export default function AllStories({ onViewUserDetail, onCountChange }) {
                 </div>
             )}
 
-            {loading && !data ? <LoadingSpinner /> : (
+            {!current.params ? null : loading && !data ? <LoadingSpinner /> : (
                 <>
                     {items.length === 0 && !loading && <p className="as-muted as-empty">لا قصص هنا 🎉</p>}
                     <div className={`as-grid ${loading ? 'is-loading' : ''}`}>

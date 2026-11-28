@@ -132,6 +132,93 @@ router.get('/stats', async (req, res) => {
     }
 });
 
+// 📊 إحصاءات القصص للمشرف — ?days=7|30|90 (التوقيت بالرياض للأيام والساعات)
+router.get('/insights', async (req, res) => {
+    try {
+        const days = [7, 30, 90].includes(parseInt(req.query.days, 10)) ? parseInt(req.query.days, 10) : 30;
+        const since = new Date(Date.now() - days * 86400000);
+        const tz = 'Asia/Riyadh';
+        const match = { createdAt: { $gte: since } };
+        const BlockedImage = require('../models/BlockedImage');
+        const [totals, daily, hours, top, posters, blocked, highlights] = await Promise.all([
+            Story.aggregate([
+                { $match: match },
+                { $group: {
+                    _id: null,
+                    stories: { $sum: 1 },
+                    posters: { $addToSet: '$user' },
+                    views: { $sum: '$viewCount' },
+                    reactions: { $sum: '$reactionCount' },
+                    screenshots: { $sum: '$screenshotCount' },
+                    replies: { $sum: { $ifNull: ['$replyCount', 0] } },
+                    reported: { $sum: { $cond: [{ $gt: ['$reportCount', 0] }, 1, 0] } },
+                    held: { $sum: { $cond: [{ $ne: [{ $ifNull: ['$heldAt', null] }, null] }, 1, 0] } },
+                    removed: { $sum: { $cond: [{ $eq: ['$status', 'removed'] }, 1, 0] } },
+                    deletedByOwner: { $sum: { $cond: [{ $eq: ['$status', 'deleted'] }, 1, 0] } },
+                    text: { $sum: { $cond: [{ $eq: ['$kind', 'text'] }, 1, 0] } },
+                    friendsOnly: { $sum: { $cond: [{ $eq: ['$audience', 'friends'] }, 1, 0] } },
+                    withPoll: { $sum: { $cond: [{ $ne: [{ $ifNull: ['$poll.question', null] }, null] }, 1, 0] } },
+                    withAsk: { $sum: { $cond: [{ $ne: [{ $ifNull: ['$askBox.prompt', null] }, null] }, 1, 0] } },
+                    archived: { $sum: { $cond: ['$ownerArchive', 1, 0] } }
+                } },
+                { $project: { _id: 0, stories: 1, posters: { $size: '$posters' }, views: 1, reactions: 1, screenshots: 1, replies: 1,
+                    reported: 1, held: 1, removed: 1, deletedByOwner: 1, text: 1, friendsOnly: 1, withPoll: 1, withAsk: 1, archived: 1 } }
+            ]).option({ maxTimeMS: 10000 }),
+            Story.aggregate([
+                { $match: match },
+                { $group: {
+                    _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: tz } },
+                    stories: { $sum: 1 }, posters: { $addToSet: '$user' }, views: { $sum: '$viewCount' }, reported: { $sum: { $cond: [{ $gt: ['$reportCount', 0] }, 1, 0] } }
+                } },
+                { $project: { _id: 0, date: '$_id', stories: 1, posters: { $size: '$posters' }, views: 1, reported: 1 } },
+                { $sort: { date: 1 } }
+            ]).option({ maxTimeMS: 10000 }),
+            Story.aggregate([
+                { $match: match },
+                { $group: { _id: { $hour: { date: '$createdAt', timezone: tz } }, n: { $sum: 1 } } }
+            ]).option({ maxTimeMS: 10000 }),
+            Story.find(match).sort({ viewCount: -1 }).limit(8).populate('user', 'name profileImage').maxTimeMS(10000).lean(),
+            Story.aggregate([
+                { $match: match },
+                { $group: { _id: '$user', stories: { $sum: 1 }, views: { $sum: '$viewCount' } } },
+                { $sort: { stories: -1 } }, { $limit: 8 },
+                { $lookup: { from: 'users', localField: '_id', foreignField: '_id', as: 'u', pipeline: [{ $project: { name: 1, profileImage: 1 } }] } },
+                { $project: { _id: 0, userId: '$_id', stories: 1, views: 1, name: { $first: '$u.name' }, profileImage: { $first: '$u.profileImage' } } }
+            ]).option({ maxTimeMS: 10000 }),
+            BlockedImage.countDocuments({ source: 'story', createdAt: { $gte: since } }),
+            StoryHighlight.estimatedDocumentCount()
+        ]);
+
+        // كل أيام الفترة (حتى الفارغة) بتوقيت الرياض
+        const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+        const byDay = new Map(daily.map(d => [d.date, d]));
+        const series = [];
+        for (let i = days - 1; i >= 0; i--) {
+            const date = fmt.format(new Date(Date.now() - i * 86400000));
+            series.push(byDay.get(date) || { date, stories: 0, posters: 0, views: 0, reported: 0 });
+        }
+        const byHour = Array(24).fill(0);
+        hours.forEach(h => { byHour[h._id] = h.n; });
+        const t = totals[0] || { stories: 0, posters: 0, views: 0, reactions: 0, screenshots: 0, replies: 0, reported: 0, held: 0, removed: 0, deletedByOwner: 0, text: 0, friendsOnly: 0, withPoll: 0, withAsk: 0, archived: 0 };
+        const absUrl = (p) => (p ? (String(p).startsWith('http') ? p : `${baseUrl()}${p}`) : null);
+
+        res.json({
+            success: true,
+            data: {
+                days,
+                totals: { ...t, blockedNudity: blocked, highlights, avgViews: t.stories ? Math.round(t.views / t.stories) : 0 },
+                daily: series,
+                byHour,
+                topStories: top.map(shape),
+                topPosters: posters.map(p => ({ ...p, profileImage: absUrl(p.profileImage) }))
+            }
+        });
+    } catch (error) {
+        console.error('خطأ في إحصاءات القصص (أدمن):', error);
+        res.status(500).json({ success: false, message: 'خطأ في السيرفر' });
+    }
+});
+
 /** حذف المشرف لقصة نشطة أو منتهية — تخرج من المميّزة، ونسخة أرشيف صاحبها تُمحى. يُرجع القصة أو null */
 async function adminRemove(id) {
     const story = await Story.findOne({ _id: id, status: { $in: ['active', 'expired'] } });
