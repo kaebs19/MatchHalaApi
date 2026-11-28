@@ -70,21 +70,28 @@ test('كل القصص (لوحة التحكم)', { skip: !hasMongod && 'mongod غ
         assert.equal(r.body.data.items.filter(i => i.user === null).length, 1);
     });
 
-    await t.test('ربط الكشف بالحساب: منع عند 3 محاولات، الملخّص، والتأكيد يُصعّد مرة واحدة', async () => {
+    await t.test('ربط الكشف بالحساب: المنع من التأكيد وحده، والملخّص، والتأكيد مرة واحدة', async () => {
         const BlockedImage = require('../models/BlockedImage');
         const Violation = require('../models/Violation');
         const { afterBlocked, banHoursFor } = require('../utils/nudity/escalation');
         assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9].map(banHoursFor), [null, null, 24, null, 72, null, 168, null, 168]);
         const v = (await User.collection.insertOne({ name: 'مخالف', email: 'v@t.t', isActive: true, createdAt: new Date() })).insertedId;
-        await BlockedImage.create({ user: v, source: 'story', status: 'false_positive' });   // لا تُحسب
-        await BlockedImage.create({ user: v, source: 'story' });
+        // ثلاث بانتظار المراجعة + خطأ في الكشف: لا منع (الكشف وحده لا يعاقب)
+        const imgs = [];
+        for (const src of ['story', 'profile', 'gallery']) imgs.push(await BlockedImage.create({ user: v, source: src }));
+        await BlockedImage.create({ user: v, source: 'story', status: 'false_positive' });
         assert.equal(await afterBlocked(v), null);
-        await BlockedImage.create({ user: v, source: 'profile' });
-        assert.equal(await afterBlocked(v), null);
-        const third = await BlockedImage.create({ user: v, source: 'gallery' });
-        const ban = await afterBlocked(v);
-        assert.equal(ban.hours, 24);
-        const u = await User.findById(v).lean();
+
+        // تأكيد اثنتين: تصعيد بلا منع رفع
+        for (const img of imgs.slice(0, 2)) {
+            const r = await call('PATCH', '/../blocked-images/' + img._id, { status: 'confirmed' });
+            assert.equal(r.body.data.escalated, true);
+        }
+        let u = await User.findById(v).lean();
+        assert.ok(!u.storyBan?.until);
+        // الثالثة ← منع 24س + مخالفة مراجعة
+        await call('PATCH', '/../blocked-images/' + imgs[2]._id, { status: 'confirmed' });
+        u = await User.findById(v).lean();
         assert.ok(new Date(u.storyBan.until) > new Date());
         assert.equal(u.restrictions.photoBlocked, true);
         assert.equal(await Violation.countDocuments({ user: v, source: 'auto', type: 'photo' }), 1);
@@ -92,18 +99,15 @@ test('كل القصص (لوحة التحكم)', { skip: !hasMongod && 'mongod غ
         const sum = await call('GET', '/../blocked-images/user/' + v + '/summary');
         assert.equal(sum.status, 200, JSON.stringify(sum.body));
         assert.equal(sum.body.data.total, 4);
-        assert.equal(sum.body.data.last7, 3);
+        assert.equal(sum.body.data.confirmed, 3);
         assert.ok(sum.body.data.storyBanUntil);
-        const list = await call('GET', '/../blocked-images?userId=' + v);
-        assert.equal(list.body.data.total, 4);
+        assert.equal((await call('GET', '/../blocked-images?userId=' + v)).body.data.total, 4);
 
-        const c1 = await call('PATCH', '/../blocked-images/' + third._id, { status: 'confirmed' });
-        assert.equal(c1.body.data.escalated, true);
-        await call('PATCH', '/../blocked-images/' + third._id, { status: 'pending' });
-        const c2 = await call('PATCH', '/../blocked-images/' + third._id, { status: 'confirmed' });
-        assert.equal(c2.body.data.escalated, false);
-        assert.equal(await Violation.countDocuments({ user: v, 'evidence.metadata.blockedImageId': third._id }), 1);
-        assert.equal((await User.findById(v).lean()).warnings.level, 1);
+        // التراجع ثم التأكيد مرة أخرى لا يكرّر المخالفة
+        await call('PATCH', '/../blocked-images/' + imgs[0]._id, { status: 'pending' });
+        const again = await call('PATCH', '/../blocked-images/' + imgs[0]._id, { status: 'confirmed' });
+        assert.equal(again.body.data.escalated, false);
+        assert.equal(await Violation.countDocuments({ user: v, 'evidence.metadata.blockedImageId': imgs[0]._id }), 1);
     });
 
     await t.test('الأعداد والفلاتر', async () => {

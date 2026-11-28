@@ -119,12 +119,11 @@ async function blockIfNude({ filePath, userId, source }) {
     }
     try { fs.unlinkSync(filePath); } catch (e) { /* ignore */ }
 
-    let banned = null;
+    // ⚠️ لا عقوبة هنا: أغلب ما يمنعه النموذج صور عادية — المنع والتصعيد عند تأكيد المشرف (./escalation)
+    const banned = null;
     try {
         const BlockedImage = require('../../models/BlockedImage');
         await BlockedImage.create({ user: userId, source, file: saved, scores: result.scores });
-        // 🔗 التكرار يمنع الرفع مؤقتاً ويُعلِّم الحساب للمراجعة (./escalation)
-        banned = await require('./escalation').afterBlocked(userId);
     } catch (e) {
         console.error('🛡️ تعذّر تسجيل الصورة الممنوعة:', e.message);
     }

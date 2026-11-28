@@ -1,9 +1,11 @@
 // 🛡️ ربط كشف العُري بحساب المستخدم (٢٨ نوفمبر ٢٠٢٦، قرار المالك):
-// • التكرار: محاولات خلال 7 أيام (عدا «خطأ في الكشف») عند 3 ← منع رفع القصص والصور 24س، 5 ← 72س، 7 فما فوق (كل محاولتين) ← 7 أيام،
-//   مع مخالفة «🚩 يحتاج مراجعة» في سجلّ المستخدم. المنع بالآليات القائمة: storyBan (القصص) وrestrictions.photoBlocked (الملف والمعرض).
-// • التأكيد: «عُري فعلاً» من المراجعة ← مخالفة بدليلها + تصعيد الحساب الموحّد (middleware/escalation) — مرة لكل صورة.
+// ⚠️ من التأكيد وحده لا من الكشف: ~90% مما يمنعه النموذج صور عادية، والنسبة لا تفصلهما (المؤكَّدة 81–95%،
+//    الخاطئة 78–99%) — العدّ من الكشف كان سيمنع أبرياء. فالمنع يُحسب عند «عُري فعلاً» من المشرف:
+// • صور مؤكَّدة خلال 30 يوماً (من تاريخ المحاولة — المراجعة تتأخر): 3 ← منع رفع القصص والصور 24س، 5 ← 72س،
+//   7 فما فوق (كل اثنتين) ← 7 أيام، + مخالفة «🚩 يحتاج مراجعة». المنع بـ storyBan وrestrictions.photoBlocked.
+// • كل تأكيد ← مخالفة بدليلها + تصعيد الحساب الموحّد (middleware/escalation) — مرة لكل صورة.
 
-const WINDOW_MS = 7 * 86400000;
+const WINDOW_MS = 30 * 86400000;
 const STEPS = { 3: 24, 5: 72 };
 const LONG_HOURS = 168;
 
@@ -14,13 +16,13 @@ function banHoursFor(count) {
     return null;
 }
 
-/** بعد تسجيل صورة ممنوعة — يُرجع { until } إن فُرض منع الآن */
+/** بعد تأكيد صورة — يُرجع { until } إن فُرض منع الآن */
 async function afterBlocked(userId) {
     const BlockedImage = require('../../models/BlockedImage');
     const User = require('../../models/User');
     const Violation = require('../../models/Violation');
     const since = new Date(Date.now() - WINDOW_MS);
-    const recent = await BlockedImage.find({ user: userId, createdAt: { $gte: since }, status: { $ne: 'false_positive' } })
+    const recent = await BlockedImage.find({ user: userId, createdAt: { $gte: since }, status: 'confirmed' })
         .select('_id').sort({ createdAt: -1 }).lean();
     const hours = banHoursFor(recent.length);
     if (!hours) return null;
@@ -32,7 +34,7 @@ async function afterBlocked(userId) {
     const longer = [user.storyBan?.until, user.restrictions?.photoBlocked ? user.restrictions.photoBlockedUntil : null]
         .filter(Boolean).map(d => new Date(d)).filter(d => d > until);
     if (longer.length) until = new Date(Math.max(...longer));
-    const reason = `محاولات متكررة لنشر صور عارية (${recent.length} خلال 7 أيام)`;
+    const reason = `نشر صور عارية متكرر (${recent.length} مؤكَّدة خلال 30 يوماً)`;
 
     await User.updateOne({ _id: userId }, { $set: {
         storyBan: { until, reason, by: null, at: new Date() },
@@ -66,6 +68,7 @@ async function onConfirmed(item, adminId) {
         evidence: { kind: 'photo', metadata: { nudity: true, blockedImageId: item._id, source: item.source, scores: item.scores } }
     });
     await require('../../middleware/escalation').escalateUser(item.user, 'نشر صورة عارية', 'admin');
+    await afterBlocked(item.user);
     return true;
 }
 
