@@ -119,20 +119,29 @@ async function blockIfNude({ filePath, userId, source }) {
     }
     try { fs.unlinkSync(filePath); } catch (e) { /* ignore */ }
 
+    let banned = null;
     try {
         const BlockedImage = require('../../models/BlockedImage');
         await BlockedImage.create({ user: userId, source, file: saved, scores: result.scores });
+        // 🔗 التكرار يمنع الرفع مؤقتاً ويُعلِّم الحساب للمراجعة (./escalation)
+        banned = await require('./escalation').afterBlocked(userId);
     } catch (e) {
         console.error('🛡️ تعذّر تسجيل الصورة الممنوعة:', e.message);
     }
 
+    const day = banned ? new Date(banned.until).toLocaleString('ar-SA', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }) : null;
     return {
         status: 422,
         body: {
             success: false,
             code: 'IMAGE_NUDITY_BLOCKED',
-            message: 'لا يمكن نشر هذه الصورة لأنها تبدو صورة عارية. إن كان هذا خطأ فاختر صورة أخرى — تُحفظ نسخة منها لفريق المراجعة.',
-            messageEn: 'This photo can’t be posted because it appears to contain nudity. If this is a mistake, choose another photo — a copy is kept for our review team.'
+            message: banned
+                ? `لا يمكن نشر هذه الصورة لأنها تبدو صورة عارية. بسبب تكرار المحاولة مُنعت من نشر القصص وتغيير الصور حتى ${day}، وأُحيل حسابك لفريق المراجعة.`
+                : 'لا يمكن نشر هذه الصورة لأنها تبدو صورة عارية. إن كان هذا خطأ فاختر صورة أخرى — تُحفظ نسخة منها لفريق المراجعة.',
+            messageEn: banned
+                ? `This photo can’t be posted because it appears to contain nudity. After repeated attempts you can’t post stories or change photos until ${new Date(banned.until).toUTCString()}, and your account was sent for review.`
+                : 'This photo can’t be posted because it appears to contain nudity. If this is a mistake, choose another photo — a copy is kept for our review team.',
+            ...(banned ? { data: { bannedUntil: banned.until } } : {})
         }
     };
 }

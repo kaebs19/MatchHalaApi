@@ -42,6 +42,7 @@ router.get('/', async (req, res) => {
         const limit = 30;
         const filter = {};
         if (['pending', 'confirmed', 'false_positive'].includes(req.query.status)) filter.status = req.query.status;
+        if (req.query.userId && mongoose.isValidObjectId(req.query.userId)) filter.user = new mongoose.Types.ObjectId(req.query.userId);
         const [items, total] = await Promise.all([
             BlockedImage.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)
                 .populate('user', 'name profileImage isActive accountStatus suspension')
@@ -73,6 +74,32 @@ router.get('/', async (req, res) => {
     } catch (error) { fail(res, error); }
 });
 
+// 🔗 ملخّص مستخدم: الأعداد بحالاتها، آخر 7 أيام، والمنع القائم
+router.get('/user/:userId/summary', async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.userId)) return res.status(400).json({ success: false, message: 'معرّف غير صالح' });
+        const user = new mongoose.Types.ObjectId(req.params.userId);
+        const [byStatus, last7] = await Promise.all([
+            BlockedImage.aggregate([{ $match: { user } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
+            BlockedImage.countDocuments({ user, createdAt: { $gte: new Date(Date.now() - 7 * 86400000) }, status: { $ne: 'false_positive' } })
+        ]);
+        const counts = Object.fromEntries(byStatus.map(b => [b._id, b.n]));
+        const u = await require('../models/User').findById(user).select('storyBan restrictions.photoBlocked restrictions.photoBlockedUntil').lean();
+        const now = new Date();
+        res.json({
+            success: true,
+            data: {
+                total: byStatus.reduce((a, b) => a + b.n, 0),
+                pending: counts.pending || 0, confirmed: counts.confirmed || 0, falsePositive: counts.false_positive || 0,
+                last7,
+                storyBanUntil: u?.storyBan?.until && new Date(u.storyBan.until) > now ? u.storyBan.until : null,
+                photoBlockedUntil: u?.restrictions?.photoBlocked && (!u.restrictions.photoBlockedUntil || new Date(u.restrictions.photoBlockedUntil) > now)
+                    ? (u.restrictions.photoBlockedUntil || 'permanent') : null
+            }
+        });
+    } catch (error) { fail(res, error); }
+});
+
 router.get('/:id/image', validId, async (req, res) => {
     try {
         const item = await BlockedImage.findById(req.params.id).select('file').lean();
@@ -95,7 +122,16 @@ router.patch('/:id', validId, async (req, res) => {
             $set: { status, reviewedBy: status === 'pending' ? null : req.user._id, reviewedAt: status === 'pending' ? null : new Date() }
         }, { returnDocument: 'after' }).lean();
         if (!item) return res.status(404).json({ success: false, message: 'غير موجود' });
-        res.json({ success: true, data: { _id: item._id, status: item.status } });
+        // 🔗 «عُري فعلاً» ← مخالفة بدليلها + تصعيد الحساب (مرة لكل صورة؛ التراجع لا يلغي التصعيد)
+        let escalated = false;
+        if (status === 'confirmed' && item.user) {
+            try {
+                escalated = await require('../utils/nudity/escalation').onConfirmed(item, req.user._id);
+            } catch (e) {
+                console.error('⚠️ تصعيد الصورة المؤكّدة:', e.message);
+            }
+        }
+        res.json({ success: true, data: { _id: item._id, status: item.status, escalated } });
     } catch (error) { fail(res, error); }
 });
 
