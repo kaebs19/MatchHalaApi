@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 
 // ما رُفض قبل «قيد المراجعة» قيل لصاحبه «اختر صورة أخرى» — لا يوضع في ملفه فجأة
-const APPLY_SINCE = new Date('2026-11-28T07:20:00Z');
+const APPLY_SINCE = new Date('2026-11-28T03:58:00Z');
 
 const notify = (userId, title, body, type) =>
     require('../../services/pushNotificationService').sendNotificationToUser(userId, { title, body }, { type })
