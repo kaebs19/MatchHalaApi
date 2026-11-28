@@ -7,14 +7,14 @@ import { formatDateTimeLong } from '../utils/formatters';
 import { useToast } from './Toast';
 import './UserStoriesTab.css';
 
-const TEXT_BACKGROUNDS = [
+export const TEXT_BACKGROUNDS = [
     ['#833AB4', '#E1306C'], ['#F58529', '#DD2A7B'], ['#0F2027', '#2C5364'], ['#11998E', '#38EF7D'],
     ['#FC466B', '#3F5EFB'], ['#000000', '#434343'], ['#F7971E', '#FFD200'], ['#8E2DE2', '#4A00E0']
 ];
 
 const STATUS_LABEL = { active: 'نشطة', expired: 'انتهت', deleted: 'حذفها صاحبها', removed: 'حذفها المشرف' };
 
-function archivedSrc(url) {
+export function archivedSrc(url) {
     if (!url) return null;
     const token = localStorage.getItem('token') || '';
     return `${getImageUrl(url)}?token=${encodeURIComponent(token)}`;
@@ -22,7 +22,7 @@ function archivedSrc(url) {
 
 function StoryCard({ story, onDelete, onRelease, onOpen }) {
     const isText = story.kind === 'text';
-    const src = story.imageUrl ? getImageUrl(story.imageUrl) : archivedSrc(story.archivedUrl);
+    const src = story.imageUrl ? getImageUrl(story.imageUrl) : archivedSrc(story.ownerArchiveUrl || story.archivedUrl);
     const bg = TEXT_BACKGROUNDS[story.background % TEXT_BACKGROUNDS.length] || TEXT_BACKGROUNDS[0];
     return (
         <div className={`story-card ${story.status !== 'active' ? 'ended' : ''}`}>
@@ -217,7 +217,7 @@ export function UserStoriesViewer({ userId, onClose, onChanged }) {
 
     const story = items?.[index];
     const isText = story?.kind === 'text';
-    const src = story ? (story.imageUrl ? getImageUrl(story.imageUrl) : archivedSrc(story.archivedUrl)) : null;
+    const src = story ? (story.imageUrl ? getImageUrl(story.imageUrl) : archivedSrc(story.ownerArchiveUrl || story.archivedUrl)) : null;
     const bg = story ? (TEXT_BACKGROUNDS[story.background % TEXT_BACKGROUNDS.length] || TEXT_BACKGROUNDS[0]) : null;
 
     const remove = async () => {

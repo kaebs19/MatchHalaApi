@@ -1,0 +1,103 @@
+// اختبار «كل القصص» في اللوحة: الفلاتر، حذف المنتهية من المميّزة، الإظهار، الإجراء الجماعي
+// node --test tests/adminStories.integration.test.js — يشغّل mongod مؤقتاً (منفذ 27098)، يُتخطّى بلا mongod
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn, spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+
+const hasMongod = spawnSync('which', ['mongod']).status === 0;
+const PORT = 27098;
+const dbPath = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-story-test-'));
+let mongod, server, base;
+
+const auth = require('../middleware/auth');
+auth.protect = (req, res, next) => { req.user = { _id: 'admin', role: 'admin' }; next(); };
+auth.adminOnly = (req, res, next) => next();
+require('../services/pushNotificationService').sendNotificationToUser = async () => {};
+
+const mongoose = require('mongoose');
+const express = require('express');
+
+function call(method, url, json) {
+    return new Promise((resolve, reject) => {
+        const body = json ? Buffer.from(JSON.stringify(json)) : null;
+        const req = http.request(base + url, { method, headers: body ? { 'content-type': 'application/json' } : {} }, (res) => {
+            let data = '';
+            res.on('data', c => { data += c; });
+            res.on('end', () => resolve({ status: res.statusCode, body: data ? JSON.parse(data) : null }));
+        });
+        req.on('error', reject);
+        if (body) req.write(body);
+        req.end();
+    });
+}
+
+test('كل القصص (لوحة التحكم)', { skip: !hasMongod && 'mongod غير متوفر' }, async (t) => {
+    mongod = spawn('mongod', ['--dbpath', dbPath, '--port', String(PORT), '--bind_ip', '127.0.0.1', '--quiet'], { stdio: 'ignore' });
+    for (let i = 0; i < 50; i++) {
+        try { await mongoose.connect(`mongodb://127.0.0.1:${PORT}/adminstorytest`, { serverSelectionTimeoutMS: 300 }); break; }
+        catch { await new Promise(r => setTimeout(r, 200)); }
+    }
+    const User = require('../models/User');
+    const Story = require('../models/Story');
+    const StoryHighlight = require('../models/StoryHighlight');
+    const u = (await User.collection.insertOne({ name: 'صاحب', email: 'o@t.t', isActive: true, createdAt: new Date() })).insertedId;
+    const day = 864e5;
+    const active = await Story.create({ user: u, kind: 'text', text: 'مرحبا بالجميع', expiresAt: new Date(Date.now() + day) });
+    const expiredHl = await Story.create({ user: u, kind: 'text', text: 'ذكرى', status: 'expired', ownerArchive: true, expiresAt: new Date(Date.now() - day), heldAt: new Date(), reportCount: 3 });
+    const old = await Story.create({ user: u, kind: 'text', text: 'قديمة', status: 'expired', expiresAt: new Date(Date.now() - day) });
+    await StoryHighlight.create({ user: u, title: 'م', stories: [expiredHl._id, active._id] });
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/admin/stories', require('../routes/adminStories'));
+    server = app.listen(0);
+    base = `http://127.0.0.1:${server.address().port}/api/admin/stories`;
+
+    await t.test('الأعداد والفلاتر', async () => {
+        const st = await call('GET', '/stats');
+        assert.deepEqual(st.body.data, { held: 1, reported: 1, active: 1, highlighted: 2 });
+        const hl = await call('GET', '/?status=highlighted');
+        assert.deepEqual(hl.body.data.stories.map(s => s._id).sort(), [String(active._id), String(expiredHl._id)].sort());
+        assert.equal(hl.body.data.stories.find(s => s._id === String(expiredHl._id)).inHighlights, 1);
+        const q = await call('GET', '/?q=' + encodeURIComponent('بالجميع'));
+        assert.deepEqual(q.body.data.stories.map(s => s._id), [String(active._id)]);
+        const weird = await call('GET', '/?q=' + encodeURIComponent('(['));
+        assert.equal(weird.status, 200);
+    });
+
+    await t.test('إظهار المنتهية المحجوبة', async () => {
+        const r = await call('POST', `/${expiredHl._id}/release`);
+        assert.equal(r.status, 200);
+        assert.equal((await Story.findById(expiredHl._id).lean()).heldAt, null);
+    });
+
+    await t.test('حذف منتهية في المميّزة يخرجها منها', async () => {
+        const r = await call('DELETE', `/${expiredHl._id}`);
+        assert.equal(r.status, 200);
+        const s = await Story.findById(expiredHl._id).lean();
+        assert.equal(s.status, 'removed');
+        assert.ok(s.archiveRemovedAt);
+        assert.deepEqual((await StoryHighlight.findOne({ user: u }).lean()).stories.map(String), [String(active._id)]);
+        assert.equal((await call('DELETE', `/${expiredHl._id}`)).status, 404);
+    });
+
+    await t.test('جماعي: حذف النشطة والمنتهية، والمجموعة الفارغة تُحذف', async () => {
+        const r = await call('POST', '/bulk', { action: 'remove', ids: [String(active._id), String(old._id), 'bad'] });
+        assert.equal(r.body.data.done, 2);
+        assert.equal(await StoryHighlight.countDocuments({ user: u }), 0);
+        const bad = await call('POST', '/bulk', { action: 'nope', ids: [String(old._id)] });
+        assert.equal(bad.status, 400);
+    });
+});
+
+test.after(async () => {
+    server?.close();
+    await mongoose.disconnect().catch(() => {});
+    if (mongod) { const exited = new Promise(r => mongod.once('exit', r)); mongod.kill(); await exited; }
+    fs.rmSync(dbPath, { recursive: true, force: true });
+});

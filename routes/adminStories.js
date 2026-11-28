@@ -2,8 +2,11 @@
 //   GET    /api/admin/stories                 أحدث القصص (status=active|ended|all، reported=1، userId)
 //   GET    /api/admin/stories/user/:userId    قصص مستخدم (النشطة + آخر 30 منتهية) + حالة المنع
 //   GET    /api/admin/stories/:id/archived    صورة قصة مؤرشفة (مُبلَّغ عنها) — ?token= لأن <img> بلا هيدر
-//   DELETE /api/admin/stories/:id             حذف قصة نشطة (removed) — المُبلَّغ عنها تُؤرشف
+//   GET    /api/admin/stories/stats           أعداد «كل القصص» (محجوبة، مُبلَّغ عنها، نشطة، في المميّزة)
+//   GET    /api/admin/stories/:id/owner-archive صورة قصة من أرشيف صاحبها (منتهية في المميّزة/الأرشيف)
+//   DELETE /api/admin/stories/:id             حذف قصة نشطة أو منتهية (removed) — تخرج من المميّزة والأرشيف
 //   POST   /api/admin/stories/:id/release     إظهار قصة حُجبت تلقائياً بالبلاغات (heldAt ← null)
+//   POST   /api/admin/stories/bulk            { ids, action: remove|release } — حتى 100
 //   POST   /api/admin/stories/ban/:userId     منع النشر { days 1…365, reason, removeActive }
 //   DELETE /api/admin/stories/ban/:userId     رفع المنع
 const express = require('express');
@@ -19,6 +22,8 @@ const Story = require('../models/Story');
 const { endStory } = require('../utils/storySweeper');
 const { EXPIRED_DIR } = require('../utils/disappearingMedia');
 const pushService = require('../services/pushNotificationService');
+const StoryHighlight = require('../models/StoryHighlight');
+const storyArchive = require('../utils/storyArchive');
 
 // إبلاغ صاحب القصة بإجراء المشرف — إشعار محفوظ + push. لا يُفشل الإجراء نفسه إن تعذّر.
 const notifyStoryOwner = (userId, title, body, type) =>
@@ -34,6 +39,10 @@ const shape = (s) => ({
     background: s.background || 0,
     imageUrl: s.imageUrl ? `${baseUrl()}${s.imageUrl}` : null,
     archivedUrl: s.archivedPath ? `/api/admin/stories/${s._id}/archived` : null,
+    // ⭐ نسخة أرشيف صاحبها — ما يراه الناس في المميّزة بعد انتهاء القصة
+    ownerArchiveUrl: s.ownerArchiveFile && !s.archiveRemovedAt ? `/api/admin/stories/${s._id}/owner-archive` : null,
+    audience: s.audience || 'everyone',
+    inHighlights: s.inHighlights || 0,
     status: s.status,
     viewCount: s.viewCount || 0,
     reportCount: s.reportCount || 0,
@@ -46,6 +55,35 @@ const shape = (s) => ({
         name: s.user.name,
         profileImage: s.user.profileImage ? (String(s.user.profileImage).startsWith('http') ? s.user.profileImage : `${baseUrl()}${s.user.profileImage}`) : null
     } : undefined
+});
+
+// <img src> لا يرسل Authorization — التوكن من الهيدر أو ?token=. يُرجع true إن كان مشرفاً (وإلا ردّ بالخطأ)
+async function imageAdminGuard(req, res) {
+    const bearer = req.headers.authorization?.startsWith('Bearer') ? req.headers.authorization.split(' ')[1] : null;
+    const token = bearer || req.query.token;
+    if (!token) { res.status(401).json({ success: false, message: 'غير مصرح' }); return false; }
+    try {
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        const admin = await User.findById(decoded.id).select('role').lean();
+        if (!admin || admin.role !== 'admin') { res.status(403).json({ success: false, message: 'صلاحيات غير كافية' }); return false; }
+    } catch (e) {
+        res.status(401).json({ success: false, message: 'توكن غير صالح' }); return false;
+    }
+    if (!mongoose.isValidObjectId(req.params.id)) { res.status(400).json({ success: false, message: 'معرّف غير صالح' }); return false; }
+    return true;
+}
+
+router.get('/:id/owner-archive', async (req, res) => {
+    try {
+        if (!(await imageAdminGuard(req, res))) return;
+        const story = await Story.findById(req.params.id).select('ownerArchiveFile').lean();
+        const file = storyArchive.filePath(story?.ownerArchiveFile);
+        if (!file || !fs.existsSync(file)) return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+        res.set('Cache-Control', 'private, no-store');
+        return res.sendFile(file);
+    } catch (error) {
+        res.status(500).json({ success: false, message: 'خطأ في السيرفر' });
+    }
 });
 
 // قبل protect: <img src> لا يرسل Authorization — التوكن من الهيدر أو ?token=
@@ -77,6 +115,67 @@ router.get('/:id/archived', async (req, res) => {
 
 router.use(protect, adminOnly);
 
+router.get('/stats', async (req, res) => {
+    try {
+        const now = new Date();
+        const highlighted = await StoryHighlight.distinct('stories');
+        const live = { $or: [{ status: 'active', expiresAt: { $gt: now } }, { _id: { $in: highlighted } }] };
+        const [held, reported, active] = await Promise.all([
+            Story.countDocuments({ heldAt: { $ne: null }, status: { $in: ['active', 'expired'] }, ...live }),
+            Story.countDocuments({ reportCount: { $gt: 0 }, ...live }),
+            Story.countDocuments({ status: 'active', expiresAt: { $gt: now } })
+        ]);
+        res.json({ success: true, data: { held, reported, active, highlighted: highlighted.length } });
+    } catch (error) {
+        console.error('خطأ في أعداد القصص (أدمن):', error);
+        res.status(500).json({ success: false, message: 'خطأ في السيرفر' });
+    }
+});
+
+/** حذف المشرف لقصة نشطة أو منتهية — تخرج من المميّزة، ونسخة أرشيف صاحبها تُمحى. يُرجع القصة أو null */
+async function adminRemove(id) {
+    const story = await Story.findOne({ _id: id, status: { $in: ['active', 'expired'] } });
+    if (!story) return null;
+    if (story.status === 'active' && story.expiresAt > new Date()) {
+        await endStory(story, 'removed');
+    } else {
+        storyArchive.removeFile(story.ownerArchiveFile);
+        await Story.updateOne({ _id: story._id }, { $set: { status: 'removed', ownerArchiveFile: null, archiveRemovedAt: new Date() } });
+        await storyArchive.pullFromHighlights([story._id]);
+    }
+    return story;
+}
+
+const REMOVED_NOTICE = ['🗑️ حُذفت قصتك', 'حذف فريق هلا إحدى قصصك لمخالفتها سياسة المحتوى. تكرار المخالفة قد يؤدي إلى منعك من نشر القصص.', 'story_removed'];
+
+router.post('/bulk', async (req, res) => {
+    try {
+        const action = req.body?.action;
+        const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String))]
+            .filter(id => mongoose.isValidObjectId(id)).slice(0, 100);
+        if (!ids.length || !['remove', 'release'].includes(action)) {
+            return res.status(400).json({ success: false, message: 'طلب غير صالح' });
+        }
+        let done = 0;
+        if (action === 'release') {
+            const r = await Story.updateMany({ _id: { $in: ids }, heldAt: { $ne: null }, status: { $in: ['active', 'expired'] } }, { $set: { heldAt: null } });
+            done = r.modifiedCount;
+        } else {
+            const owners = new Set();
+            for (const id of ids) {
+                const st = await adminRemove(id);
+                if (st) { done++; owners.add(String(st.user)); }
+            }
+            // إشعار واحد لكل صاحب — لا عشرة لمن حُذفت له عشر قصص
+            owners.forEach(u => notifyStoryOwner(u, ...REMOVED_NOTICE));
+        }
+        res.json({ success: true, message: action === 'remove' ? `حُذفت ${done} قصة` : `أُظهرت ${done} قصة`, data: { done } });
+    } catch (error) {
+        console.error('خطأ في إجراء جماعي على القصص (أدمن):', error);
+        res.status(500).json({ success: false, message: 'خطأ في السيرفر' });
+    }
+});
+
 router.get('/', async (req, res) => {
     try {
         const page = Math.max(1, parseInt(req.query.page, 10) || 1);
@@ -85,15 +184,30 @@ router.get('/', async (req, res) => {
         const now = new Date();
         if (req.query.status === 'active') Object.assign(filter, { status: 'active', expiresAt: { $gt: now } });
         else if (req.query.status === 'ended') filter.status = { $ne: 'active' };
+        // ⭐ ما يراه الناس في المميّزة (نشطة أو منتهية) / 🗂️ في أرشيف أصحابها
+        else if (req.query.status === 'highlighted') filter._id = { $in: await StoryHighlight.distinct('stories') };
+        else if (req.query.status === 'archived') Object.assign(filter, { status: 'expired', ownerArchive: true, archiveRemovedAt: null });
         if (req.query.reported === '1') filter.reportCount = { $gt: 0 };
         if (req.query.held === '1') filter.heldAt = { $ne: null };
         if (req.query.userId && mongoose.isValidObjectId(req.query.userId)) filter.user = req.query.userId;
+        // 🔎 نصّ القصة (النصّية/نصّ الصورة) — بلا فهرس، فبمهلة
+        const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 60) : '';
+        if (q) filter.text = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
 
         const [items, total] = await Promise.all([
             Story.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit)
-                .populate('user', 'name profileImage').lean(),
-            Story.countDocuments(filter)
+                .populate('user', 'name profileImage').maxTimeMS(8000).lean(),
+            Story.countDocuments(filter).maxTimeMS(8000)
         ]);
+        // كم مجموعة مميّزة تعرض كل قصة في الصفحة
+        const counts = await StoryHighlight.aggregate([
+            { $match: { stories: { $in: items.map(i => i._id) } } },
+            { $unwind: '$stories' },
+            { $match: { stories: { $in: items.map(i => i._id) } } },
+            { $group: { _id: '$stories', n: { $sum: 1 } } }
+        ]);
+        const byId = new Map(counts.map(c => [String(c._id), c.n]));
+        items.forEach(i => { i.inHighlights = byId.get(String(i._id)) || 0; });
         res.json({ success: true, data: { stories: items.map(shape), total, page, pages: Math.ceil(total / limit) } });
     } catch (error) {
         console.error('خطأ في قائمة القصص (أدمن):', error);
@@ -131,16 +245,10 @@ router.get('/user/:userId', async (req, res) => {
 router.delete('/:id', async (req, res) => {
     try {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'معرّف غير صالح' });
-        const story = await Story.findOne({ _id: req.params.id, status: 'active' });
-        if (!story) return res.status(404).json({ success: false, message: 'القصة غير موجودة أو انتهت' });
-        await endStory(story, 'removed');
+        const story = await adminRemove(req.params.id);
+        if (!story) return res.status(404).json({ success: false, message: 'القصة غير موجودة أو حُذفت' });
         // البلاغات المرتبطة بها: لا تُغلق تلقائياً — يقرّر المشرف من صفحة البلاغات
-        notifyStoryOwner(
-            story.user,
-            '🗑️ حُذفت قصتك',
-            'حذف فريق هلا إحدى قصصك لمخالفتها سياسة المحتوى. تكرار المخالفة قد يؤدي إلى منعك من نشر القصص.',
-            'story_removed'
-        );
+        notifyStoryOwner(story.user, ...REMOVED_NOTICE);
         res.json({ success: true, message: 'تم حذف القصة' });
     } catch (error) {
         console.error('خطأ في حذف قصة (أدمن):', error);
@@ -152,7 +260,7 @@ router.post('/:id/release', async (req, res) => {
     try {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'معرّف غير صالح' });
         const result = await Story.updateOne(
-            { _id: req.params.id, status: 'active', heldAt: { $ne: null } },
+            { _id: req.params.id, status: { $in: ['active', 'expired'] }, heldAt: { $ne: null } },
             { $set: { heldAt: null } }
         );
         if (!result.matchedCount) return res.status(404).json({ success: false, message: 'القصة ليست محجوبة أو انتهت' });

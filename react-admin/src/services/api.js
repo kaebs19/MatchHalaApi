@@ -980,3 +980,18 @@ export const reviewBlockedImage = async (id, status) => {
     const response = await api.patch(`/admin/blocked-images/${id}`, { status });
     return response.data;
 };
+
+// ═══ 📸 «كل القصص» — طابور المحجوبة والمُبلَّغ عنها، المميّزة، الأرشيف ═══
+export const getAllStoriesAdmin = async (params = {}) => {
+    const response = await api.get('/admin/stories', { params });
+    return response.data;
+};
+export const getStoriesAdminStats = async () => {
+    const response = await api.get('/admin/stories/stats');
+    return response.data;
+};
+// { ids, action: 'remove' | 'release' }
+export const bulkStoriesAdmin = async (ids, action) => {
+    const response = await api.post('/admin/stories/bulk', { ids, action });
+    return response.data;
+};
