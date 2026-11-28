@@ -488,6 +488,7 @@ router.post('/messages/send', protect, spamCheckMiddleware, async (req, res) => 
         }
 
         let message = await Message.create(messageData);
+        if (storyRef) require('../../utils/storyInsights').countReply(storyRef, messageData.content);
 
         // ════════════════════════════════════════════════════════════════
         // 🔍 Multi-Message Letter Detection (Anti-Evasion)
@@ -1237,6 +1238,7 @@ router.post('/messages/send-sticker', protect, async (req, res) => {
             ...(replyTo && mongoose.isValidObjectId(replyTo) ? { replyTo } : {}),
             ...(storyRef ? { storyRef } : {})
         });
+        if (storyRef) require('../../utils/storyInsights').countReply(storyRef, '');
 
         await unhideConversationForRecipients(conversation._id, req.user._id);
         conversation.lastMessage = message._id;

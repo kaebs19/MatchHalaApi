@@ -940,6 +940,99 @@ router.get('/stories/:storyId/viewers', protect, async (req, res) => {
     }
 });
 
+// ════════ 📊 إحصاءات قصصي (utils/storyInsights.js) ════════
+
+// @route   GET /api/mobile/stories/insights?days=7|30|90
+// @desc    ملخّص الفترة + سلسلة يومية + كل قصة بأرقامها (النشطة حيّة من StoryView، والمنتهية من لقطتها)
+// @access  Private
+router.get('/stories/insights', protect, async (req, res) => {
+    try {
+        const days = [7, 30, 90].includes(parseInt(req.query.days, 10)) ? parseInt(req.query.days, 10) : 30;
+        const since = new Date(Date.now() - days * 86400000);
+        const insights = require('../../utils/storyInsights');
+        const rows = await Story.find({ user: req.user._id, createdAt: { $gte: since }, status: { $ne: 'removed' } })
+            .sort({ createdAt: -1 }).limit(300).lean();
+        const now = new Date();
+        const live = rows.filter(r => r.status === 'active' && r.expiresAt > now);
+        const liveStats = await insights.summarize(live, req.user._id);
+        const empty = () => ({ viewsByHour: Array(insights.HOURS).fill(0), friendViews: 0, reactions: {} });
+
+        const stories = rows.map(r => {
+            const isLive = r.status === 'active' && r.expiresAt > now;
+            const st = isLive ? (liveStats[String(r._id)] || empty())
+                : (r.insights ? { viewsByHour: r.insights.viewsByHour || [], friendViews: r.insights.friendViews || 0, reactions: r.insights.reactions || {} } : null);
+            const archived = r.status === 'expired' && r.ownerArchive && !r.archiveRemovedAt && (r.kind === 'text' || r.ownerArchiveFile);
+            return {
+                _id: r._id,
+                kind: r.kind || 'image',
+                text: r.kind === 'text' ? r.text : undefined,
+                background: r.kind === 'text' ? (r.background || 0) : undefined,
+                imageUrl: r.kind === 'text' ? null
+                    : isLive ? getFullUrl(r.imageUrl)
+                    : archived ? getFullUrl(storyArchive.imagePath(r._id, req.user._id)) : null,
+                width: r.width,
+                height: r.height,
+                createdAt: r.createdAt,
+                expiresAt: r.expiresAt,
+                audience: r.audience || 'everyone',
+                state: isLive ? 'live' : (r.status === 'deleted' ? 'deleted' : (archived ? 'archived' : 'ended')),
+                views: r.viewCount || 0,
+                reactions: r.reactionCount || 0,
+                screenshots: r.screenshotCount || 0,
+                replies: r.replyCount || 0,
+                askAnswers: r.askAnswerCount || 0,
+                poll: r.poll?.question ? { question: r.poll.question, options: r.poll.options, counts: r.poll.counts || [0, 0] } : undefined,
+                hasAsk: !!r.askBox?.prompt,
+                friendViews: st ? st.friendViews : null,
+                viewsByHour: st ? st.viewsByHour : null,
+                reactionsByEmoji: st ? Object.entries(st.reactions instanceof Map ? Object.fromEntries(st.reactions) : st.reactions)
+                    .map(([emoji, count]) => ({ emoji, count })).sort((a, b) => b.count - a.count) : []
+            };
+        });
+
+        // السلسلة اليومية بأيام الفترة كلها (يوم UTC) — المشاهدات منسوبة ليوم نشر القصة
+        const dayKey = (d) => new Date(d).toISOString().slice(0, 10);
+        const daily = new Map();
+        for (let i = days - 1; i >= 0; i--) daily.set(dayKey(Date.now() - i * 86400000), { date: dayKey(Date.now() - i * 86400000), stories: 0, views: 0, reactions: 0 });
+        stories.forEach(s => {
+            const d = daily.get(dayKey(s.createdAt));
+            if (d) { d.stories += 1; d.views += s.views; d.reactions += s.reactions; }
+        });
+
+        const sum = (k) => stories.reduce((a, s) => a + (s[k] || 0), 0);
+        const emojiTotals = {};
+        stories.forEach(s => s.reactionsByEmoji.forEach(r => { emojiTotals[r.emoji] = (emojiTotals[r.emoji] || 0) + r.count; }));
+        const known = stories.filter(s => s.friendViews != null);
+        const best = stories.reduce((b, s) => (!b || s.views > b.views ? s : b), null);
+
+        res.json({
+            success: true,
+            data: {
+                days,
+                summary: {
+                    stories: stories.length,
+                    live: stories.filter(s => s.state === 'live').length,
+                    views: sum('views'),
+                    reactions: sum('reactions'),
+                    screenshots: sum('screenshots'),
+                    replies: sum('replies'),
+                    votes: stories.reduce((a, s) => a + (s.poll ? s.poll.counts.reduce((x, y) => x + y, 0) : 0), 0),
+                    avgViews: stories.length ? Math.round(sum('views') / stories.length) : 0,
+                    friendShare: known.length && known.reduce((a, s) => a + s.views, 0)
+                        ? Math.round(100 * known.reduce((a, s) => a + s.friendViews, 0) / known.reduce((a, s) => a + s.views, 0)) : null,
+                    bestStoryId: best && best.views > 0 ? best._id : null
+                },
+                daily: [...daily.values()],
+                topReactions: Object.entries(emojiTotals).map(([emoji, count]) => ({ emoji, count })).sort((a, b) => b.count - a.count),
+                stories
+            }
+        });
+    } catch (error) {
+        console.error('خطأ في إحصاءات القصص:', error);
+        res.status(500).json({ success: false, message: 'فشل جلب الإحصاءات' });
+    }
+});
+
 // ════════ 🗂️ أرشيف قصصي (utils/storyArchive.js) ════════
 
 const archiveFilter = (userId, extra = {}) => ({

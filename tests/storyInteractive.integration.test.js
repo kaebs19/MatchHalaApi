@@ -295,6 +295,44 @@ test('القصص التفاعلية والجمهور', { skip: !hasMongod && 'mo
         await call('POST', '/stories/archive/delete', { user: ids.stranger, json: { ids: [id] } });
     });
 
+    await t.test('الإحصاءات: النشطة حيّة، والمنتهية من لقطتها بعد حذف المشاهدات، والردود تُعدّ', async () => {
+        const Story = require('../models/Story');
+        const StoryView = require('../models/StoryView');
+        const { endStory } = require('../utils/storySweeper');
+        const { countReply } = require('../utils/storyInsights');
+        const a = (await call('POST', '/stories', { user: ids.stranger, form: { image: png } })).body.data.story._id;
+        const b = (await call('POST', '/stories', { user: ids.stranger, form: { image: png, archive: '1' } })).body.data.story._id;
+        await call('POST', `/stories/${a}/view`, { user: ids.friend });
+        await call('POST', `/stories/${a}/react`, { user: ids.friend, json: { emoji: '🔥' } });
+        await call('POST', `/stories/${b}/view`, { user: ids.friend });
+        await call('POST', `/stories/${b}/view`, { user: ids.owner });
+        countReply({ story: b }, '❓ سؤال\nجواب');
+        countReply({ story: b }, 'هلا');
+        await new Promise(r => setTimeout(r, 100));
+        await endStory(await Story.findById(b), 'expired');
+        assert.equal(await StoryView.countDocuments({ story: b }), 0);
+
+        const r = await call('GET', '/stories/insights?days=7', { user: ids.stranger });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        const byId = Object.fromEntries(r.body.data.stories.map(s => [s._id, s]));
+        assert.equal(byId[a].state, 'live');
+        assert.equal(byId[a].views, 1);
+        assert.deepEqual(byId[a].reactionsByEmoji, [{ emoji: '🔥', count: 1 }]);
+        assert.equal(byId[b].state, 'archived');
+        assert.equal(byId[b].views, 2);
+        assert.equal(byId[b].viewsByHour.reduce((x, y) => x + y, 0), 2);
+        assert.equal(byId[b].replies, 2);
+        assert.equal(byId[b].askAnswers, 1);
+        assert.ok(byId[b].imageUrl.includes('/stories/archive/'));
+        assert.equal(r.body.data.daily.length, 7);
+        assert.ok(r.body.data.summary.views >= 3);
+        // غيري لا يرى إحصاءاتي
+        const other = await call('GET', '/stories/insights?days=7', { user: ids.friend });
+        assert.ok(!other.body.data.stories.some(s => s._id === a || s._id === b));
+        await call('DELETE', `/stories/${a}`, { user: ids.stranger });
+        await call('POST', '/stories/archive/delete', { user: ids.stranger, json: { ids: [b] } });
+    });
+
     await t.test('حذف دفعة: قصصي فقط، وقصة غيري تبقى', async () => {
         const other = await call('POST', '/stories', { user: ids.friend, form: { image: png } });
         const otherId = other.body.data.story._id;

@@ -69,6 +69,17 @@ const storySchema = new mongoose.Schema({
     ownerArchive: { type: Boolean, default: false },
     ownerArchiveFile: { type: String, default: null },
     archiveRemovedAt: { type: Date, default: null },
+    // 📊 إحصاءات (utils/storyInsights.js): ملخّص المشاهدات يُحفظ قبل حذفها عند الانتهاء، والردود تُعدّ عند الإرسال
+    insights: {
+        type: new mongoose.Schema({
+            viewsByHour: [Number],
+            friendViews: Number,
+            reactions: { type: Map, of: Number }
+        }, { _id: false }),
+        default: undefined
+    },
+    replyCount: { type: Number, default: 0 },
+    askAnswerCount: { type: Number, default: 0 },
     endedAt: { type: Date, default: null },
     // ⏳ أُرسل تذكير «تنتهي خلال ساعة» لصاحبها (utils/storyNotifications.js)
     expiryReminded: { type: Boolean, default: false }

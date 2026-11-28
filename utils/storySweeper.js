@@ -18,6 +18,12 @@ async function endStory(story, status) {
     const keep = status === 'expired' && story.ownerArchive;
     const ownerArchiveFile = keep ? require('./storyArchive').keepCopy(story) : null;
     const archivedPath = story.imageUrl ? archiveDisappearingFile(story.imageUrl) : null;
+    // 📊 ملخّص المشاهدات قبل حذفها — إحصاءات صاحب القصة بعد انتهائها
+    try {
+        if (story.user) await require('./storyInsights').snapshot(story);
+    } catch (e) {
+        console.error('⚠️ لقطة إحصاءات القصة:', String(story._id), e.message);
+    }
     await Story.updateOne(
         { _id: story._id },
         { $set: { status, imageUrl: null, archivedPath, endedAt: new Date(), ...(keep ? { ownerArchive: true, ownerArchiveFile } : { ownerArchive: false }) } }
@@ -29,7 +35,7 @@ async function endStory(story, status) {
 
 async function sweepExpiredStories() {
     const due = await Story.find({ status: 'active', expiresAt: { $lte: new Date() } })
-        .select('imageUrl reportCount ownerArchive')
+        .select('imageUrl reportCount ownerArchive user createdAt')
         .limit(SWEEP_BATCH)
         .lean();
     for (const story of due) {
