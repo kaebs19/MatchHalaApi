@@ -282,6 +282,19 @@ test('القصص التفاعلية والجمهور', { skip: !hasMongod && 'mo
         require('fs').rmSync(require('../utils/storyArchive').ARCHIVE_DIR, { recursive: true, force: true });
     });
 
+    await t.test('أرشفة الآن: تختفي عن الآخرين وتبقى في أرشيفي بصورتها، وغيري لا يؤرشف قصتي', async () => {
+        const st = await call('POST', '/stories', { user: ids.stranger, form: { image: png } });   // بلا archive=1
+        const id = st.body.data.story._id;
+        assert.equal((await call('POST', `/stories/${id}/archive-now`, { user: ids.friend })).status, 404);
+        const r = await call('POST', `/stories/${id}/archive-now`, { user: ids.stranger });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.equal((await call('GET', `/users/${ids.stranger}/stories`, { user: ids.friend })).body.data.stories.length, 0);
+        const arch = await call('GET', '/stories/archive', { user: ids.stranger });
+        const item = arch.body.data.stories.find(x => x._id === id);
+        assert.ok(item && item.imageUrl, JSON.stringify(arch.body).slice(0, 600));
+        await call('POST', '/stories/archive/delete', { user: ids.stranger, json: { ids: [id] } });
+    });
+
     await t.test('حذف دفعة: قصصي فقط، وقصة غيري تبقى', async () => {
         const other = await call('POST', '/stories', { user: ids.friend, form: { image: png } });
         const otherId = other.body.data.story._id;

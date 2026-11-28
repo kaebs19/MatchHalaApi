@@ -20,7 +20,7 @@ async function endStory(story, status) {
     const archivedPath = story.imageUrl ? archiveDisappearingFile(story.imageUrl) : null;
     await Story.updateOne(
         { _id: story._id },
-        { $set: { status, imageUrl: null, archivedPath, endedAt: new Date(), ...(keep ? { ownerArchiveFile } : { ownerArchive: false }) } }
+        { $set: { status, imageUrl: null, archivedPath, endedAt: new Date(), ...(keep ? { ownerArchive: true, ownerArchiveFile } : { ownerArchive: false }) } }
     );
     await StoryView.deleteMany({ story: story._id });
     // ⭐ حذفها صاحبها أو المشرف ← تخرج من المميّزة (المنتهية تبقى فيها من الأرشيف)

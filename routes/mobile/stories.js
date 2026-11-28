@@ -1090,6 +1090,28 @@ router.post('/stories/archive/:storyId/repost', protect, async (req, res) => {
     }
 });
 
+// @route   POST /api/mobile/stories/:storyId/archive-now
+// @desc    🗂️ إنهاء قصتي الآن مع حفظها في أرشيفي (تختفي عن الآخرين وتبقى لي) — حتى لو كان الأرشيف مطفأً
+// @access  Private (صاحب القصة)
+router.post('/stories/:storyId/archive-now', protect, async (req, res) => {
+    try {
+        const { storyId } = req.params;
+        if (!mongoose.isValidObjectId(storyId)) {
+            return res.status(400).json({ success: false, message: 'معرّف غير صالح' });
+        }
+        const story = await Story.findOne({ _id: storyId, user: req.user._id, status: 'active' });
+        if (!story) {
+            return res.status(404).json({ success: false, message: 'القصة غير موجودة', code: 'STORY_NOT_FOUND' });
+        }
+        story.ownerArchive = true;   // endStory يحفظ نسخة الصاحب لما انتهى بـ expired وownerArchive
+        await require('../../utils/storySweeper').endStory(story, 'expired');
+        res.json({ success: true, message: 'نُقلت القصة إلى أرشيفك' });
+    } catch (error) {
+        console.error('خطأ في أرشفة القصة:', error);
+        res.status(500).json({ success: false, message: 'فشلت أرشفة القصة' });
+    }
+});
+
 // @route   POST /api/mobile/stories/delete-batch { ids: [storyId] }
 // @desc    حذف عدة قصص لي دفعة واحدة — نفس منطق الحذف المفرد (المُبلَّغ عنها تُؤرشف)
 // @access  Private (صاحب القصص)
