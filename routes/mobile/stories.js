@@ -1,5 +1,5 @@
 // Mobile Routes - قصص البروفايل
-// صور فقط · 3 قصص نشطة كحدّ أقصى · كل قصة 24 ساعة · يراها كل من يفتح البروفايل.
+// صور فقط · 5 قصص نشطة مجاناً (10 لهلا+) · كل قصة 24 ساعة · يراها كل من يفتح البروفايل.
 // المشاهدات: العدد لصاحب القصة دائماً، والأسماء لمشترك هلا+ فقط (مثل «الزوار»).
 // قواعد لا تُرخى: لا قصص بين طرفَي حظر، ولا قصص لمحظور/معطَّل، والتخفي أو المشرف لا يُسجّل مشاهدة ظاهرة.
 const express = require('express');
@@ -21,8 +21,8 @@ const { audienceClause, canSeeAudience, areFriends, parseAudience, friendIdsOf }
 const { blockIfNude } = require('../../utils/nudity');
 const storyArchive = require('../../utils/storyArchive');
 
-// القصص النشطة: 3 مجاناً، 10 لمشترك هلا+ (مثل حدّ الفيديو اليومي)
-const STORY_MAX_ACTIVE = { free: 3, premium: 10 };
+// القصص النشطة: 5 مجاناً (كانت 3 حتى ٢٨ نوفمبر — طلب المالك)، 10 لمشترك هلا+
+const STORY_MAX_ACTIVE = { free: 5, premium: 10 };
 const STORY_TTL_MS = 24 * 60 * 60 * 1000;
 const STORY_MAX_EDGE = 1920;
 const STATUS_MAX_USERS = 200;
