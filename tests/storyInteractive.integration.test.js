@@ -161,6 +161,30 @@ test('القصص التفاعلية والجمهور', { skip: !hasMongod && 'mo
         assert.equal(await buildStoryRef(ids.storyFriends, ids.owner, ids.stranger), null);
         assert.ok(await buildStoryRef(ids.storyFriends, ids.owner, ids.friend));
     });
+
+    await t.test('المشاهدون: علامة «صديق» لصاحب القصة المشترك', async () => {
+        await User.collection.updateOne({ _id: ids.owner }, { $set: { isPremium: true, premiumExpiresAt: new Date(Date.now() + 864e5) } });
+        await call('POST', `/stories/${ids.storyPoll}/view`, { user: ids.stranger });
+        await call('POST', `/stories/${ids.storyPoll}/view`, { user: ids.friend });
+        const r = await call('GET', `/stories/${ids.storyPoll}/viewers`, { user: ids.owner });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        const byName = Object.fromEntries(r.body.data.viewers.map(v => [v.viewer.name, v.viewer.isFriend]));
+        assert.deepEqual(byName, { friend: true, stranger: false });
+    });
+
+    await t.test('حذف دفعة: قصصي فقط، وقصة غيري تبقى', async () => {
+        const other = await call('POST', '/stories', { user: ids.friend, form: { image: png } });
+        const otherId = other.body.data.story._id;
+        const r = await call('POST', '/stories/delete-batch', { user: ids.owner, json: { ids: [ids.storyPoll, ids.storyFriends, otherId, 'bad'] } });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.deepEqual(r.body.data.deleted.sort(), [String(ids.storyPoll), String(ids.storyFriends)].sort());
+        const mine = await call('GET', '/stories/me', { user: ids.owner });
+        assert.equal(mine.body.data.stories.length, 0);
+        const theirs = await call('GET', '/stories/me', { user: ids.friend });
+        assert.equal(theirs.body.data.stories.length, 1);
+        const empty = await call('POST', '/stories/delete-batch', { user: ids.owner, json: { ids: [] } });
+        assert.equal(empty.status, 400);
+    });
 });
 
 test.after(async () => {

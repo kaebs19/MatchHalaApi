@@ -17,7 +17,7 @@ const { getFullUrl, getBlockState, isUserFullyBanned } = require('./helpers');
 const { checkBannedWords } = require('../bannedWords');
 const { detectExternalPromotion } = require('../../utils/externalPromotionDetector');
 const { notifyStoryScreenshot, notifyFriendsOfStory } = require('../../utils/storyNotifications');
-const { audienceClause, canSeeAudience, areFriends, parseAudience } = require('../../utils/storyAudience');
+const { audienceClause, canSeeAudience, areFriends, parseAudience, friendIdsOf } = require('../../utils/storyAudience');
 const { blockIfNude } = require('../../utils/nudity');
 
 // القصص النشطة: 3 مجاناً، 10 لمشترك هلا+ (مثل حدّ الفيديو اليومي)
@@ -870,12 +870,15 @@ router.get('/stories/:storyId/viewers', protect, async (req, res) => {
         const blockedMeIds = await User.distinct('_id', { blockedUsers: req.user._id });
         const excluded = [...(req.user.blockedUsers || []), ...blockedMeIds];
         const VIEWER_FIELDS = 'name profileImage country isActive bannedWords suspension verification.isVerified';
+        // 👥 «أصدقاؤك» فلتر في قائمة المشاهدين — العلاقة يعرفها صاحب القصة أصلاً
+        const friendSet = new Set((await friendIdsOf(req.user._id)).map(String));
         const person = (u) => ({
             _id: u._id,
             name: u.name,
             profileImage: getFullUrl(u.profileImage),
             country: u.country,
-            isVerified: u.verification?.isVerified || false
+            isVerified: u.verification?.isVerified || false,
+            isFriend: friendSet.has(String(u._id))
         });
 
         // 📸 من التقط لقطة شاشة — للجميع لا لهلا+ وحده (قرار المالك ٥ نوفمبر): حماية لصاحب القصة
@@ -912,13 +915,7 @@ router.get('/stories/:storyId/viewers', protect, async (req, res) => {
                 viewers: views
                     .filter(v => v.viewer && !isUserFullyBanned(v.viewer))
                     .map(v => ({
-                        viewer: {
-                            _id: v.viewer._id,
-                            name: v.viewer.name,
-                            profileImage: getFullUrl(v.viewer.profileImage),
-                            country: v.viewer.country,
-                            isVerified: v.viewer.verification?.isVerified || false
-                        },
+                        viewer: person(v.viewer),
                         viewedAt: v.viewedAt,
                         // 📸 التقط لقطة شاشة — اسمه لمشترك هلا+ فقط مثل المشاهدة
                         screenshotAt: v.screenshotAt || null,
@@ -934,6 +931,34 @@ router.get('/stories/:storyId/viewers', protect, async (req, res) => {
     } catch (error) {
         console.error('خطأ في جلب مشاهدي القصة:', error);
         res.status(500).json({ success: false, message: 'فشل جلب المشاهدين' });
+    }
+});
+
+// @route   POST /api/mobile/stories/delete-batch { ids: [storyId] }
+// @desc    حذف عدة قصص لي دفعة واحدة — نفس منطق الحذف المفرد (المُبلَّغ عنها تُؤرشف)
+// @access  Private (صاحب القصص)
+router.post('/stories/delete-batch', protect, async (req, res) => {
+    try {
+        const raw = Array.isArray(req.body?.ids) ? req.body.ids : [];
+        const ids = [...new Set(raw.map(String))].filter(id => mongoose.isValidObjectId(id)).slice(0, 20);
+        if (!ids.length) {
+            return res.status(400).json({ success: false, message: 'لا قصص محددة' });
+        }
+        const stories = await Story.find({ _id: { $in: ids }, user: req.user._id, status: 'active' });
+        const { endStory } = require('../../utils/storySweeper');
+        const deleted = [];
+        for (const story of stories) {
+            try {
+                await endStory(story, 'deleted');
+                deleted.push(String(story._id));
+            } catch (e) {
+                console.error('⚠️ حذف قصة ضمن دفعة فشل:', String(story._id), e.message);
+            }
+        }
+        res.json({ success: true, message: `تم حذف ${deleted.length} قصة`, data: { deleted } });
+    } catch (error) {
+        console.error('خطأ في حذف القصص:', error);
+        res.status(500).json({ success: false, message: 'فشل حذف القصص' });
     }
 });
 
