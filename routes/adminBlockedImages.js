@@ -49,7 +49,9 @@ router.get('/', async (req, res) => {
             BlockedImage.countDocuments(filter)
         ]);
         // محاولات كل مستخدم خلال 7 أيام — من يكرّر هو المهمّ
-        const userIds = [...new Set(items.map(i => String(i.user?._id || i.user)))].map(id => new mongoose.Types.ObjectId(id));
+        // ⚠️ حساب حُذف بعد المنع: populate يعيد null — كان String(null) = "null" يُسقط الصفحة كلها (BSONError)
+        const userIds = [...new Set(items.map(i => i.user?._id).filter(Boolean).map(String))]
+            .map(id => new mongoose.Types.ObjectId(id));
         const attempts = userIds.length ? await BlockedImage.aggregate([
             { $match: { user: { $in: userIds }, createdAt: { $gt: new Date(Date.now() - 7 * 86400000) } } },
             { $group: { _id: '$user', n: { $sum: 1 } } }
@@ -63,7 +65,7 @@ router.get('/', async (req, res) => {
                     hasImage: !!i.file,
                     file: undefined,
                     user: i.user ? { ...i.user, profileImage: getFullUrl(i.user.profileImage) } : null,
-                    attempts7d: attemptMap.get(String(i.user?._id || i.user)) || 1
+                    attempts7d: (i.user && attemptMap.get(String(i.user._id))) || 1
                 })),
                 total, page, pages: Math.ceil(total / limit)
             }

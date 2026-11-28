@@ -55,8 +55,19 @@ test('كل القصص (لوحة التحكم)', { skip: !hasMongod && 'mongod غ
     const app = express();
     app.use(express.json());
     app.use('/api/admin/stories', require('../routes/adminStories'));
+    app.use('/api/admin/blocked-images', require('../routes/adminBlockedImages'));
     server = app.listen(0);
     base = `http://127.0.0.1:${server.address().port}/api/admin/stories`;
+
+    await t.test('الصور الممنوعة: صاحبها محذوف لا يُسقط القائمة', async () => {
+        const BlockedImage = require('../models/BlockedImage');
+        await BlockedImage.create({ user: new mongoose.Types.ObjectId(), source: 'story' });   // حساب لم يعد موجوداً
+        await BlockedImage.create({ user: u, source: 'profile' });
+        const r = await call('GET', '/../blocked-images?status=pending&page=1');
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.equal(r.body.data.items.length, 2);
+        assert.equal(r.body.data.items.filter(i => i.user === null).length, 1);
+    });
 
     await t.test('الأعداد والفلاتر', async () => {
         const st = await call('GET', '/stats');
