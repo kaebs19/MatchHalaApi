@@ -19,6 +19,7 @@ const { detectExternalPromotion } = require('../../utils/externalPromotionDetect
 const { notifyStoryScreenshot, notifyFriendsOfStory } = require('../../utils/storyNotifications');
 const { audienceClause, canSeeAudience, areFriends, parseAudience, friendIdsOf } = require('../../utils/storyAudience');
 const { blockIfNude } = require('../../utils/nudity');
+const storyArchive = require('../../utils/storyArchive');
 
 // القصص النشطة: 3 مجاناً، 10 لمشترك هلا+ (مثل حدّ الفيديو اليومي)
 const STORY_MAX_ACTIVE = { free: 3, premium: 10 };
@@ -98,6 +99,9 @@ const serialize = (story, { owner = false, viewed = false, myReaction = null, my
         : { viewed, myReaction })
 });
 
+// 🗂️ التطبيق الجديد يرسل archive=1 حسب إعداد المستخدم — القديم لا يرسل فلا تُحفظ قصته
+const wantsArchive = (body) => body?.archive === '1' || body?.archive === true;
+
 const unlinkQuiet = (p) => { if (p) { try { fs.unlinkSync(p); } catch (e) { /* ignore */ } } };
 
 // @route   POST /api/mobile/stories
@@ -174,6 +178,7 @@ router.post('/stories', protect, receiveStoryImage, async (req, res) => {
             ...(interactive.poll ? { poll: interactive.poll } : {}),
             ...(interactive.askBox ? { askBox: interactive.askBox } : {}),
             audience: parseAudience(req.body?.audience),
+            ownerArchive: wantsArchive(req.body),
             width: info.width,
             height: info.height,
             expiresAt: new Date(Date.now() + STORY_TTL_MS)
@@ -315,6 +320,7 @@ router.post('/stories/text', protect, async (req, res) => {
             text,
             background: bg,
             audience: parseAudience(req.body?.audience),
+            ownerArchive: wantsArchive(req.body),
             expiresAt: new Date(Date.now() + STORY_TTL_MS)
         });
         notifyFriendsOfStory(story, req.user).catch(e => console.error('friend-story notify:', e.message));
@@ -931,6 +937,155 @@ router.get('/stories/:storyId/viewers', protect, async (req, res) => {
     } catch (error) {
         console.error('خطأ في جلب مشاهدي القصة:', error);
         res.status(500).json({ success: false, message: 'فشل جلب المشاهدين' });
+    }
+});
+
+// ════════ 🗂️ أرشيف قصصي (utils/storyArchive.js) ════════
+
+const archiveFilter = (userId, extra = {}) => ({
+    user: userId, status: 'expired', ownerArchive: true, archiveRemovedAt: null,
+    $or: [{ kind: 'text' }, { ownerArchiveFile: { $ne: null } }],
+    ...extra
+});
+
+const serializeArchived = (story, userId) => ({
+    ...serialize(story, { owner: true }),
+    imageUrl: story.kind === 'text' ? null : getFullUrl(storyArchive.imagePath(story._id, userId)),
+    archivedAt: story.endedAt || story.expiresAt,
+    // المحجوبة بالبلاغات لا تُعاد للنشر — كانت ستتجاوز الحجب
+    canRepost: !story.heldAt
+});
+
+// @route   GET /api/mobile/stories/archive?before=<ISO expiresAt>&limit=30
+// @desc    أرشيف قصصي المنتهية — الأحدث أولاً
+// @access  Private
+router.get('/stories/archive', protect, async (req, res) => {
+    try {
+        const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 30, 1), 60);
+        const before = req.query.before ? new Date(req.query.before) : null;
+        const extra = before && !isNaN(before) ? { expiresAt: { $lt: before } } : {};
+        const rows = await Story.find(archiveFilter(req.user._id, extra))
+            .sort({ expiresAt: -1 })
+            .limit(limit + 1)
+            .lean();
+        const page = rows.slice(0, limit);
+        const total = before ? undefined : await Story.countDocuments(archiveFilter(req.user._id));
+        res.json({
+            success: true,
+            data: {
+                stories: page.map(st => serializeArchived(st, req.user._id)),
+                hasMore: rows.length > limit,
+                nextBefore: rows.length > limit ? page[page.length - 1].expiresAt : null,
+                total
+            }
+        });
+    } catch (error) {
+        console.error('خطأ في جلب أرشيف القصص:', error);
+        res.status(500).json({ success: false, message: 'فشل جلب الأرشيف' });
+    }
+});
+
+// @route   GET /api/mobile/stories/archive/:storyId/image?u=&e=&t=
+// @desc    صورة قصة مؤرشفة — رابط موقَّع لصاحبها (بلا توكن: محمّل الصور لا يرسله)
+// @access  توقيع HMAC
+router.get('/stories/archive/:storyId/image', async (req, res) => {
+    try {
+        const { storyId } = req.params;
+        if (!mongoose.isValidObjectId(storyId) || !storyArchive.verify(storyId, req.query)) {
+            return res.status(403).end();
+        }
+        const story = await Story.findOne(archiveFilter(req.query.u, { _id: storyId })).select('ownerArchiveFile').lean();
+        const file = storyArchive.filePath(story?.ownerArchiveFile);
+        if (!file || !fs.existsSync(file)) return res.status(404).end();
+        res.set('Cache-Control', 'private, max-age=21600');
+        res.sendFile(file);
+    } catch (error) {
+        res.status(500).end();
+    }
+});
+
+async function removeFromArchive(userId, ids) {
+    const rows = await Story.find(archiveFilter(userId, { _id: { $in: ids } })).select('ownerArchiveFile').lean();
+    rows.forEach(r => storyArchive.removeFile(r.ownerArchiveFile));
+    if (rows.length) {
+        await Story.updateMany({ _id: { $in: rows.map(r => r._id) } }, { $set: { archiveRemovedAt: new Date(), ownerArchiveFile: null } });
+    }
+    return rows.map(r => String(r._id));
+}
+
+// @route   POST /api/mobile/stories/archive/delete { ids } أو { all: true }
+// @desc    حذف من أرشيفي نهائياً
+// @access  Private
+router.post('/stories/archive/delete', protect, async (req, res) => {
+    try {
+        let ids;
+        if (req.body?.all === true) {
+            ids = await Story.distinct('_id', archiveFilter(req.user._id));
+        } else {
+            const raw = Array.isArray(req.body?.ids) ? req.body.ids : [];
+            ids = [...new Set(raw.map(String))].filter(id => mongoose.isValidObjectId(id)).slice(0, 100);
+        }
+        if (!ids.length && req.body?.all !== true) {
+            return res.status(400).json({ success: false, message: 'لا قصص محددة' });
+        }
+        const deleted = await removeFromArchive(req.user._id, ids);
+        res.json({ success: true, message: `حُذفت ${deleted.length} من الأرشيف`, data: { deleted } });
+    } catch (error) {
+        console.error('خطأ في حذف من الأرشيف:', error);
+        res.status(500).json({ success: false, message: 'فشل الحذف من الأرشيف' });
+    }
+});
+
+// @route   POST /api/mobile/stories/archive/:storyId/repost { audience?, archive? }
+// @desc    إعادة نشر قصة من الأرشيف قصةً جديدة 24 ساعة (الاستطلاع يبدأ من الصفر)
+// @access  Private
+router.post('/stories/archive/:storyId/repost', protect, async (req, res) => {
+    try {
+        const { storyId } = req.params;
+        if (!mongoose.isValidObjectId(storyId)) {
+            return res.status(400).json({ success: false, message: 'معرّف غير صالح' });
+        }
+        const old = await Story.findOne(archiveFilter(req.user._id, { _id: storyId })).lean();
+        if (!old) {
+            return res.status(404).json({ success: false, message: 'القصة غير موجودة', code: 'STORY_NOT_FOUND' });
+        }
+        if (old.heldAt) {
+            return res.status(403).json({ success: false, message: 'لا يمكن إعادة نشر قصة حُجبت بالبلاغات', code: 'STORY_FORBIDDEN' });
+        }
+        const gate = await publishGate(req);
+        if (gate) return res.status(gate.status).json(gate.body);
+
+        let imageUrl = null;
+        if (old.kind !== 'text') {
+            const src = storyArchive.filePath(old.ownerArchiveFile);
+            if (!src || !fs.existsSync(src)) {
+                return res.status(404).json({ success: false, message: 'صورة القصة غير متاحة', code: 'STORY_NOT_FOUND' });
+            }
+            const fileName = `story-${Date.now()}-${crypto.randomBytes(12).toString('hex')}.jpg`;
+            fs.copyFileSync(src, path.join(STORY_DIR, fileName));
+            imageUrl = `/uploads/ephemeral/${fileName}`;
+        }
+        const story = await Story.create({
+            user: req.user._id,
+            kind: old.kind || 'image',
+            imageUrl,
+            text: old.text || null,
+            background: old.background || 0,
+            ...(old.locationTag?.place ? { locationTag: old.locationTag } : {}),
+            ...(old.poll?.question ? { poll: { ...old.poll, counts: [0, 0] } } : {}),
+            ...(old.askBox?.prompt ? { askBox: old.askBox } : {}),
+            audience: req.body?.audience ? parseAudience(req.body.audience) : (old.audience || 'everyone'),
+            ownerArchive: req.body?.archive === undefined ? true : wantsArchive(req.body),
+            width: old.width,
+            height: old.height,
+            expiresAt: new Date(Date.now() + STORY_TTL_MS)
+        });
+        notifyFriendsOfStory(story, req.user).catch(e => console.error('friend-story notify:', e.message));
+        const active = await Story.countDocuments(activeFilter({ user: req.user._id }));
+        res.status(201).json({ success: true, data: { story: serialize(story, { owner: true }), active, max: maxStoriesFor(req.user), freeMax: STORY_MAX_ACTIVE.free, premiumMax: STORY_MAX_ACTIVE.premium } });
+    } catch (error) {
+        console.error('خطأ في إعادة نشر قصة:', error);
+        res.status(500).json({ success: false, message: 'فشل إعادة النشر' });
     }
 });
 

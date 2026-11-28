@@ -14,17 +14,20 @@ const SWEEP_BATCH = 500;
 
 // ينهي قصة واحدة: الملف + الحالة + المشاهدات. status: expired | deleted | removed
 async function endStory(story, status) {
+    // 🗂️ أرشيف صاحبها: الانتهاء الطبيعي وحده (حذفه بنفسه أو حذف المشرف ← لا أرشيف)
+    const keep = status === 'expired' && story.ownerArchive;
+    const ownerArchiveFile = keep ? require('./storyArchive').keepCopy(story) : null;
     const archivedPath = story.imageUrl ? archiveDisappearingFile(story.imageUrl) : null;
     await Story.updateOne(
         { _id: story._id },
-        { $set: { status, imageUrl: null, archivedPath, endedAt: new Date() } }
+        { $set: { status, imageUrl: null, archivedPath, endedAt: new Date(), ...(keep ? { ownerArchiveFile } : { ownerArchive: false }) } }
     );
     await StoryView.deleteMany({ story: story._id });
 }
 
 async function sweepExpiredStories() {
     const due = await Story.find({ status: 'active', expiresAt: { $lte: new Date() } })
-        .select('imageUrl reportCount')
+        .select('imageUrl reportCount ownerArchive')
         .limit(SWEEP_BATCH)
         .lean();
     for (const story of due) {

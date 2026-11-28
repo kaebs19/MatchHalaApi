@@ -167,6 +167,8 @@ app.use(cors({
 }));
 
 // 4. Rate Limiting - منع الهجمات بالطلبات المتكررة
+const isSignedArchiveImage = (req) =>
+    req.method === 'GET' && /\/mobile\/stories\/archive\/[0-9a-f]{24}\/image$/.test(String(req.originalUrl || '').split('?')[0]) && typeof req.query?.t === 'string';
 const limiter = rateLimit({
     windowMs: 5 * 60 * 1000, // 5 دقائق
     max: parseInt(process.env.RATE_LIMIT_MAX) || 2000,
@@ -175,7 +177,9 @@ const limiter = rateLimit({
     //    هذا المحدِّد مفتاحه IP، وشبكات الجوال تُخرج آلاف المشتركين من
     //    عناوين قليلة، فكان مستخدمو مشغّل واحد يتقاسمون ميزانية واحدة
     //    ويُحجبون جماعياً بلا ذنب. يبقى الحدّ سارياً على الطلبات المجهولة.
-    skip: (req) => Boolean(req.headers.authorization),
+    // 🗂️ صور أرشيف القصص بلا توكن (رابط موقَّع، utils/storyArchive) — شبكة الأرشيف تجلب العشرات معاً،
+    //    فمفتاح IP كان سيحجب مستخدمي CGNAT. التوقيع يُفحص في المسار قبل أي قراءة.
+    skip: (req) => Boolean(req.headers.authorization) || isSignedArchiveImage(req),
     message: {
         success: false,
         message: 'عدد كبير من المحاولات. يرجى المحاولة بعد 5 دقائق'
@@ -217,6 +221,7 @@ const userLimiter = rateLimit({
     },
     standardHeaders: true,
     legacyHeaders: false,
+    skip: isSignedArchiveImage,
     validate: false,
 });
 app.use('/api/mobile', userLimiter);

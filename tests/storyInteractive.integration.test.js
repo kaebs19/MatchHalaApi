@@ -52,7 +52,7 @@ function call(method, url, { user, json, form } = {}) {
         const req = http.request(base + url, { method, headers }, (res) => {
             let data = '';
             res.on('data', c => { data += c; });
-            res.on('end', () => resolve({ status: res.statusCode, body: data ? JSON.parse(data) : null }));
+            res.on('end', () => resolve({ status: res.statusCode, body: (() => { try { return data ? JSON.parse(data) : null; } catch { return data; } })() }));
         });
         req.on('error', reject);
         if (body) req.write(body);
@@ -170,6 +170,45 @@ test('القصص التفاعلية والجمهور', { skip: !hasMongod && 'mo
         assert.equal(r.status, 200, JSON.stringify(r.body));
         const byName = Object.fromEntries(r.body.data.viewers.map(v => [v.viewer.name, v.viewer.isFriend]));
         assert.deepEqual(byName, { friend: true, stranger: false });
+    });
+
+    await t.test('الأرشيف: archive=1 وحده يُحفظ بعد الانتهاء، ورابط موقَّع، وإعادة نشر وحذف', async () => {
+        const Story = require('../models/Story');
+        const { endStory } = require('../utils/storySweeper');
+        await User.collection.updateOne({ _id: ids.stranger }, { $set: { isPremium: true, premiumExpiresAt: new Date(Date.now() + 864e5) } });
+        const keep = await call('POST', '/stories', { user: ids.stranger, form: { image: png, archive: '1' } });
+        const skip = await call('POST', '/stories', { user: ids.stranger, form: { image: png } });
+        const txt = await call('POST', '/stories/text', { user: ids.stranger, json: { text: 'مرحبا', background: 2, archive: true } });
+        const gone = await call('POST', '/stories', { user: ids.stranger, form: { image: png, archive: '1' } });
+        for (const r of [keep, skip, txt, gone]) assert.equal(r.status, 201, JSON.stringify(r.body));
+        await call('DELETE', `/stories/${gone.body.data.story._id}`, { user: ids.stranger });   // حذفها بنفسه ← لا أرشيف
+        for (const r of [keep, skip, txt]) await endStory(await Story.findById(r.body.data.story._id), 'expired');
+
+        const list = await call('GET', '/stories/archive', { user: ids.stranger });
+        assert.equal(list.status, 200);
+        assert.equal(list.body.data.total, 2);
+        assert.deepEqual(list.body.data.stories.map(x => x._id).sort(), [keep.body.data.story._id, txt.body.data.story._id].sort());
+        const img = list.body.data.stories.find(x => x._id === keep.body.data.story._id);
+        const rel = img.imageUrl.replace(/^https?:\/\/[^/]+/, '').replace('/api/mobile', '');
+        const ok = await call('GET', rel, { user: 'none' });
+        assert.equal(ok.status, 200);
+        const forged = await call('GET', rel.replace(/t=[0-9a-f]+/, 't=' + '0'.repeat(32)), { user: 'none' });
+        assert.equal(forged.status, 403);
+        // غيري لا يرى أرشيفي
+        const other = await call('GET', '/stories/archive', { user: ids.friend });
+        assert.equal(other.body.data.total, 0);
+
+        const re = await call('POST', `/stories/archive/${keep.body.data.story._id}/repost`, { user: ids.stranger, json: {} });
+        assert.equal(re.status, 201, JSON.stringify(re.body));
+        assert.ok(re.body.data.story.imageUrl.includes('/uploads/ephemeral/'));
+
+        const del = await call('POST', '/stories/archive/delete', { user: ids.stranger, json: { ids: [keep.body.data.story._id] } });
+        assert.deepEqual(del.body.data.deleted, [keep.body.data.story._id]);
+        assert.equal((await call('GET', rel, { user: 'none' })).status, 404);
+        const all = await call('POST', '/stories/archive/delete', { user: ids.stranger, json: { all: true } });
+        assert.equal(all.body.data.deleted.length, 1);
+        assert.equal((await call('GET', '/stories/archive', { user: ids.stranger })).body.data.total, 0);
+        await call('DELETE', `/stories/${re.body.data.story._id}`, { user: ids.stranger });
     });
 
     await t.test('حذف دفعة: قصصي فقط، وقصة غيري تبقى', async () => {

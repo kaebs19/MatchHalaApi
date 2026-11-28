@@ -65,6 +65,10 @@ const storySchema = new mongoose.Schema({
     // يُظهرها المشرف (POST /api/admin/stories/:id/release) أو يحذفها أو تنتهي
     heldAt: { type: Date, default: null },
     archivedPath: { type: String, default: null },
+    // 🗂️ أرشيف صاحبها (utils/storyArchive.js): نُشرت بـ archive=1 ← تبقى له بعد الانتهاء حتى يحذفها
+    ownerArchive: { type: Boolean, default: false },
+    ownerArchiveFile: { type: String, default: null },
+    archiveRemovedAt: { type: Date, default: null },
     endedAt: { type: Date, default: null },
     // ⏳ أُرسل تذكير «تنتهي خلال ساعة» لصاحبها (utils/storyNotifications.js)
     expiryReminded: { type: Boolean, default: false }

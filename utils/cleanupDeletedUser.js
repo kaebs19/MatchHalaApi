@@ -119,6 +119,13 @@ async function cleanupDeletedUser(userId, userDoc = null) {
         console.error('⚠️ فشل إغلاق استئنافات الحساب المحذوف:', e.message);
     }
 
+    // ── 6. أرشيف قصصه الخاص (يبقى حتى يحذفه صاحبه — وحذف الحساب حذف له) ──
+    try {
+        counts.storyArchive = await require('./storyArchive').purgeUser(userId);
+    } catch (e) {
+        console.error('⚠️ فشل حذف أرشيف القصص:', e.message);
+    }
+
     console.log(`🧹 cleanupDeletedUser(${userId}):`, JSON.stringify(counts));
     return counts;
 }
