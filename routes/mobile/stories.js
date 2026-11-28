@@ -95,7 +95,7 @@ const serialize = (story, { owner = false, viewed = false, myReaction = null, my
     askBox: story.askBox?.prompt ? story.askBox : undefined,
     audience: story.audience || 'everyone',
     ...(owner
-        ? { viewCount: story.viewCount || 0, screenshotCount: story.screenshotCount || 0, reactionCount: story.reactionCount || 0, held: !!story.heldAt }
+        ? { viewCount: story.viewCount || 0, screenshotCount: story.screenshotCount || 0, reactionCount: story.reactionCount || 0, held: !!story.heldAt, heldReason: story.heldAt ? (story.heldReason || 'reports') : undefined }
         : { viewed, myReaction })
 });
 
@@ -149,8 +149,8 @@ router.post('/stories', protect, receiveStoryImage, async (req, res) => {
         }
 
         // 🛡️ كشف العُري على خادمنا (utils/nudity) — المكشوف يُمنع ويُحفظ للمراجعة
-        const nudity = await blockIfNude({ filePath: uploaded, userId: req.user._id, source: 'story' });
-        if (nudity) return res.status(nudity.status).json(nudity.body);
+        // ⏸ اشتباه العُري لا يرفض: القصة تُنشر محجوبة عن الآخرين حتى يراجعها المشرف (utils/nudity/review.js)
+        const nudity = await blockIfNude({ filePath: uploaded, userId: req.user._id, source: 'story', hold: true });
 
         // إعادة ترميز: تطبيق اتجاه EXIF، تصغير، وإسقاط كل البيانات الوصفية (الموقع GPS)
         const sharp = require('sharp');
@@ -181,9 +181,16 @@ router.post('/stories', protect, receiveStoryImage, async (req, res) => {
             ownerArchive: wantsArchive(req.body),
             width: info.width,
             height: info.height,
-            expiresAt: new Date(Date.now() + STORY_TTL_MS)
+            expiresAt: new Date(Date.now() + STORY_TTL_MS),
+            ...(nudity?.held ? { heldAt: new Date(), heldReason: 'nudity' } : {})
         });
-        notifyFriendsOfStory(story, req.user).catch(e => console.error('friend-story notify:', e.message));
+        if (nudity?.held) {
+            if (nudity.blockedImageId) {
+                await require('../../models/BlockedImage').updateOne({ _id: nudity.blockedImageId }, { $set: { story: story._id } });
+            }
+        } else {
+            notifyFriendsOfStory(story, req.user).catch(e => console.error('friend-story notify:', e.message));
+        }
 
         res.status(201).json({
             success: true,

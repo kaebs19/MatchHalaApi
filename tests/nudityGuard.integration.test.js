@@ -69,6 +69,55 @@ test('كشف العُري: تمرير، منع، وفشل مفتوح', { skip: !
         fs.unlinkSync(saved);
     });
 
+    await t.test('تعليق للمراجعة: القصة لا تُرفض، و«خطأ في الكشف» يُظهرها أو يضع صورة الملف، و«عُري فعلاً» يحذفها', async () => {
+        require('../services/pushNotificationService').sendNotificationToUser = async () => {};
+        const User = require('../models/User');
+        const Story = require('../models/Story');
+        const review = require('../utils/nudity/review');
+        const owner = (await User.collection.insertOne({ name: 'رامي', email: 'r@t.t', isActive: true, createdAt: new Date() })).insertedId;
+
+        process.env.NSFW_BLOCK_THRESHOLD = '0.000001';
+        const img = await makeImage('held.jpg');
+        const held = await nudity.blockIfNude({ filePath: img, userId: owner, source: 'story', hold: true });
+        const profImg = await makeImage('prof.jpg');
+        await nudity.blockIfNude({ filePath: profImg, userId: owner, source: 'profile' });
+        delete process.env.NSFW_BLOCK_THRESHOLD;
+        assert.equal(held.held, true);
+        assert.ok(fs.existsSync(img), 'ملف القصة المعلّقة يبقى لتُنشر');
+
+        // القصة المحجوبة ← «خطأ في الكشف» يُظهرها
+        const s1 = await Story.create({ user: owner, kind: 'image', imageUrl: '/x.jpg', expiresAt: new Date(Date.now() + 864e5), heldAt: new Date(), heldReason: 'nudity' });
+        const item1 = await BlockedImage.findByIdAndUpdate(held.blockedImageId, { $set: { story: s1._id } }, { returnDocument: 'after' }).lean();
+        assert.deepEqual(await review.onReviewed(item1, 'false_positive'), { released: true, applied: null });
+        const after1 = await Story.findById(s1._id).lean();
+        assert.equal(after1.heldAt, null);
+        assert.equal(after1.heldReason, null);
+
+        // قصة أخرى ← «عُري فعلاً» يحذفها
+        const s2 = await Story.create({ user: owner, kind: 'text', text: 'x', expiresAt: new Date(Date.now() + 864e5), heldAt: new Date(), heldReason: 'nudity' });
+        assert.deepEqual(await review.onReviewed({ ...item1, story: s2._id }, 'confirmed'), { removed: true });
+        assert.equal((await Story.findById(s2._id).lean()).status, 'removed');
+
+        // صورة الملف ← توضع مرة واحدة
+        const prof = await BlockedImage.findOne({ user: owner, source: 'profile' }).lean();
+        const r1 = await review.onReviewed(prof, 'false_positive');
+        assert.equal(r1.applied, 'applied');
+        const u = await User.findById(owner).lean();
+        assert.ok(u.profileImage, 'صُوّرت صورة الملف');
+        const r2 = await review.onReviewed(await BlockedImage.findById(prof._id).lean(), 'false_positive');
+        assert.equal(r2.applied, null, 'لا توضع مرتين');
+        // تنظيف ملفات المعالجة
+        for (const k of ['original', 'medium', 'thumbnail']) {
+            const f = path.join(__dirname, '..', String(u.profileImage).replace('original', k));
+            try { fs.unlinkSync(f); } catch (e) { /* ignore */ }
+        }
+        try { fs.unlinkSync(path.join(__dirname, '..', u.profileImage)); } catch (e) { /* ignore */ }
+        for (const d of await BlockedImage.find({ user: owner }).lean()) {
+            const f = nudity.blockedFilePath(d.file);
+            if (f) try { fs.unlinkSync(f); } catch (e) { /* ignore */ }
+        }
+    });
+
     await t.test('مطفأ أو الخدمة غائبة: يمرّ بلا فحص', async () => {
         const img = await makeImage('off.jpg');
         process.env.NSFW_CHECK = '0';

@@ -245,7 +245,7 @@ router.post('/bulk', async (req, res) => {
         }
         let done = 0;
         if (action === 'release') {
-            const r = await Story.updateMany({ _id: { $in: ids }, heldAt: { $ne: null }, status: { $in: ['active', 'expired'] } }, { $set: { heldAt: null } });
+            const r = await Story.updateMany({ _id: { $in: ids }, heldAt: { $ne: null }, status: { $in: ['active', 'expired'] } }, { $set: { heldAt: null, heldReason: null } });
             done = r.modifiedCount;
         } else {
             const owners = new Set();
@@ -348,7 +348,7 @@ router.post('/:id/release', async (req, res) => {
         if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'معرّف غير صالح' });
         const result = await Story.updateOne(
             { _id: req.params.id, status: { $in: ['active', 'expired'] }, heldAt: { $ne: null } },
-            { $set: { heldAt: null } }
+            { $set: { heldAt: null, heldReason: null } }
         );
         if (!result.matchedCount) return res.status(404).json({ success: false, message: 'القصة ليست محجوبة أو انتهت' });
         res.json({ success: true, message: 'أُظهرت القصة' });

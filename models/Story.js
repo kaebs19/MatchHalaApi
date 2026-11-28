@@ -64,6 +64,8 @@ const storySchema = new mongoose.Schema({
     // حُجبت تلقائياً عند STORY_HOLD_REPORTS بلاغاً (routes/mobile/reports.js) — لا يراها غير صاحبها حتى
     // يُظهرها المشرف (POST /api/admin/stories/:id/release) أو يحذفها أو تنتهي
     heldAt: { type: Date, default: null },
+    // سبب الحجب: reports (3 بلاغات) أو nudity (كشف العُري — قيد المراجعة، utils/nudity/review.js)
+    heldReason: { type: String, enum: ['reports', 'nudity', null], default: null },
     archivedPath: { type: String, default: null },
     // 🗂️ أرشيف صاحبها (utils/storyArchive.js): نُشرت بـ archive=1 ← تبقى له بعد الانتهاء حتى يحذفها
     ownerArchive: { type: Boolean, default: false },

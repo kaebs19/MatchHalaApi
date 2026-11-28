@@ -102,7 +102,11 @@ async function checkImageFile(filePath) {
  * يفحص ويمنع: إن كانت الصورة عارية يحفظ نسخة للمراجعة ويحذف المرفوع ويُرجع ردّ الرفض (422)، وإلا null.
  * source: story | profile | gallery
  */
-async function blockIfNude({ filePath, userId, source }) {
+/**
+ * hold=true (القصص): لا رفض — يُحفظ السجلّ ويبقى الملف، ويُرجع { held, blockedImageId } فتُنشر القصة محجوبة حتى المراجعة.
+ * بدونه (صورة الملف/المعرض): 422 برسالة «قيد المراجعة» — «خطأ في الكشف» يضعها في الملف تلقائياً (./review).
+ */
+async function blockIfNude({ filePath, userId, source, hold = false }) {
     const result = await checkImageFile(filePath);
     if (!result.nude) return null;
 
@@ -117,16 +121,18 @@ async function blockIfNude({ filePath, userId, source }) {
         console.error('🛡️ تعذّر حفظ نسخة الصورة الممنوعة:', e.message);
         saved = null;
     }
-    try { fs.unlinkSync(filePath); } catch (e) { /* ignore */ }
+    if (!hold) { try { fs.unlinkSync(filePath); } catch (e) { /* ignore */ } }
 
     // ⚠️ لا عقوبة هنا: أغلب ما يمنعه النموذج صور عادية — المنع والتصعيد عند تأكيد المشرف (./escalation)
     const banned = null;
+    let record = null;
     try {
         const BlockedImage = require('../../models/BlockedImage');
-        await BlockedImage.create({ user: userId, source, file: saved, scores: result.scores });
+        record = await BlockedImage.create({ user: userId, source, file: saved, scores: result.scores });
     } catch (e) {
         console.error('🛡️ تعذّر تسجيل الصورة الممنوعة:', e.message);
     }
+    if (hold) return { held: true, blockedImageId: record?._id || null };
 
     const day = banned ? new Date(banned.until).toLocaleString('ar-SA', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }) : null;
     return {
@@ -136,10 +142,10 @@ async function blockIfNude({ filePath, userId, source }) {
             code: 'IMAGE_NUDITY_BLOCKED',
             message: banned
                 ? `لا يمكن نشر هذه الصورة لأنها تبدو صورة عارية. بسبب تكرار المحاولة مُنعت من نشر القصص وتغيير الصور حتى ${day}، وأُحيل حسابك لفريق المراجعة.`
-                : 'لا يمكن نشر هذه الصورة لأنها تبدو صورة عارية. إن كان هذا خطأ فاختر صورة أخرى — تُحفظ نسخة منها لفريق المراجعة.',
+                : 'صورتك قيد المراجعة لأن الفحص التلقائي اشتبه بها. إن لم تكن مخالفة ستُضاف إلى ملفك تلقائياً ونُعلمك بذلك.',
             messageEn: banned
                 ? `This photo can’t be posted because it appears to contain nudity. After repeated attempts you can’t post stories or change photos until ${new Date(banned.until).toUTCString()}, and your account was sent for review.`
-                : 'This photo can’t be posted because it appears to contain nudity. If this is a mistake, choose another photo — a copy is kept for our review team.',
+                : 'Your photo is under review because our automatic check flagged it. If it’s fine, it will be added to your profile automatically and we’ll let you know.',
             ...(banned ? { data: { bannedUntil: banned.until } } : {})
         }
     };

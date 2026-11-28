@@ -14,6 +14,11 @@ const blockedImageSchema = new mongoose.Schema({
     status: { type: String, enum: ['pending', 'confirmed', 'false_positive'], default: 'pending', index: true },
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     reviewedAt: { type: Date, default: null },
+    // ⏸ «تعليق للمراجعة» بدل الرفض (utils/nudity/review.js): القصة نُشرت محجوبة — «خطأ في الكشف» يُظهرها و«عُري فعلاً» يحذفها
+    story: { type: mongoose.Schema.Types.ObjectId, ref: 'Story', default: null },
+    // صورة الملف/المعرض: «خطأ في الكشف» يضعها في الملف تلقائياً مرة واحدة
+    appliedAt: { type: Date, default: null },
+    applyNote: { type: String, default: null },
     createdAt: { type: Date, default: Date.now }
 });
 

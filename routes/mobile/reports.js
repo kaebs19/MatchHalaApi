@@ -95,7 +95,7 @@ router.post('/reports', protect, uploadReportScreenshot.single('screenshot'), as
                 { returnDocument: 'after', projection: { reportCount: 1, heldAt: 1, status: 1, user: 1 } }
             ).lean();
             if (!updated || !['active', 'expired'].includes(updated.status) || updated.heldAt || updated.reportCount < STORY_HOLD_REPORTS) return;
-            const held = await Story.updateOne({ _id: storyEvidence, heldAt: null }, { $set: { heldAt: new Date() } });
+            const held = await Story.updateOne({ _id: storyEvidence, heldAt: null }, { $set: { heldAt: new Date(), heldReason: 'reports' } });
             if (held.modifiedCount > 0) {
                 pushNotificationService.sendNotificationToUser(
                     updated.user,

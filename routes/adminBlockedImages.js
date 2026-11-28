@@ -131,7 +131,14 @@ router.patch('/:id', validId, async (req, res) => {
                 console.error('⚠️ تصعيد الصورة المؤكّدة:', e.message);
             }
         }
-        res.json({ success: true, data: { _id: item._id, status: item.status, escalated } });
+        // ⏸ القصة المحجوبة تُظهَر أو تُحذف، وصورة الملف تُوضع عند «خطأ في الكشف» (utils/nudity/review.js)
+        let outcome = {};
+        try {
+            outcome = await require('../utils/nudity/review').onReviewed(item, status);
+        } catch (e) {
+            console.error('⚠️ تنفيذ قرار المراجعة:', e.message);
+        }
+        res.json({ success: true, data: { _id: item._id, status: item.status, escalated, ...outcome } });
     } catch (error) { fail(res, error); }
 });
 
