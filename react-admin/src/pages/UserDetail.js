@@ -29,7 +29,8 @@ import { userBioAction,
     getUserReports,
     getUserPhotoHistory,
     fetchPhotoHistoryBlob,
-    getUserStories
+    getUserStories,
+    getBlockedImagesUserSummary
 } from '../services/api';
 import { useToast } from '../components/Toast';
 import { getImageUrl, getDefaultAvatar, getMessagePhotoUrl } from '../config';
@@ -41,6 +42,7 @@ import {
 import ConversationDetail from './ConversationDetail';
 import ConversationMessages from './ConversationMessages';
 import UserStoriesTab, { UserStoriesViewer } from '../components/UserStoriesTab';
+import UserBlockedImagesTab from '../components/UserBlockedImagesTab';
 import PremiumGrantModal from '../components/PremiumGrantModal';
 import './UserDetail.css';
 
@@ -293,6 +295,13 @@ function UserDetail({ userId, onBack, onNavigateToUser, onViewConversation, init
             .catch(() => {});
     }, [userId]);
     useEffect(() => { refreshStoriesSummary(); }, [refreshStoriesSummary]);
+    // 🛡️ الصور الممنوعة بكشف العُري — عدّاد التبويب
+    const [blockedSummary, setBlockedSummary] = useState(null);
+    const refreshBlockedSummary = React.useCallback(() => {
+        if (!userId) return;
+        getBlockedImagesUserSummary(userId).then(res => setBlockedSummary(res.data)).catch(() => {});
+    }, [userId]);
+    useEffect(() => { refreshBlockedSummary(); }, [refreshBlockedSummary]);
     const [reportsLoading, setReportsLoading] = useState(false);
     const [reportsDirection, setReportsDirection] = useState('against'); // against | by
     const [photoHistory, setPhotoHistory] = useState(null);
@@ -1379,6 +1388,14 @@ function UserDetail({ userId, onBack, onNavigateToUser, onViewConversation, init
                 >
                     📸 القصص
                 </button>
+                {blockedSummary?.total > 0 && (
+                    <button
+                        className={`tab-btn ${activeTab === 'blocked-images' ? 'active' : ''}`}
+                        onClick={() => setActiveTab('blocked-images')}
+                    >
+                        🛡️ الصور الممنوعة ({blockedSummary.total}){blockedSummary.pending ? ` · ${blockedSummary.pending} للمراجعة` : ''}
+                    </button>
+                )}
                 <button
                     className={`tab-btn ${activeTab === 'timeline' ? 'active' : ''}`}
                     onClick={() => setActiveTab('timeline')}
@@ -1423,6 +1440,7 @@ function UserDetail({ userId, onBack, onNavigateToUser, onViewConversation, init
             {/* Tab Content */}
             <div className="tab-content">
                 {activeTab === 'stories' && <UserStoriesTab userId={userId} onChanged={refreshStoriesSummary} />}
+                {activeTab === 'blocked-images' && <UserBlockedImagesTab userId={userId} onChanged={refreshBlockedSummary} />}
                 {showStoriesViewer && (
                     <UserStoriesViewer userId={userId} onClose={() => setShowStoriesViewer(false)} onChanged={refreshStoriesSummary} />
                 )}

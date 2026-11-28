@@ -52,6 +52,22 @@ async function attachDeviceLinks(users) {
         delete u.deviceFingerprint;
         delete u.vendorId;
     }
+    // 🛡️ صور منعها كشف العُري لكل صفّ (عدا «خطأ في الكشف») — شارة في القائمة (utils/nudity/escalation.js)
+    try {
+        const BlockedImage = require('../models/BlockedImage');
+        const week = new Date(Date.now() - 7 * 86400000);
+        const rows = users.length ? await BlockedImage.aggregate([
+            { $match: { user: { $in: users.map(u => u._id) }, status: { $ne: 'false_positive' } } },
+            { $group: { _id: '$user', total: { $sum: 1 }, last7: { $sum: { $cond: [{ $gte: ['$createdAt', week] }, 1, 0] } } } }
+        ]) : [];
+        const by = new Map(rows.map(r => [String(r._id), r]));
+        for (const u of users) {
+            const r = by.get(String(u._id));
+            if (r) u.blockedImages = { total: r.total, last7: r.last7 };
+        }
+    } catch (e) {
+        console.error('⚠️ عدّ الصور الممنوعة للقائمة:', e.message);
+    }
 }
 
 router.get('/', protect, adminOnly, async (req, res) => {

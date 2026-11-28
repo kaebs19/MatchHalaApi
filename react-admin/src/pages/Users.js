@@ -305,6 +305,13 @@ function Users({ onViewDetail }) {
                     <button type="button" className="link-badge link-same" onClick={(e) => openRelated(e, user._id)}
                         title={`${d.sameDevice} حساب آخر على الجهاز نفسه`}>🔗 {d.sameDevice}</button>
                 )}
+                {user.blockedImages?.total > 0 && (
+                    <button type="button" className="link-badge link-banned"
+                        onClick={(e) => { e.stopPropagation(); navigate('user-detail', user._id, { tab: 'blocked-images' }); }}
+                        title={`منع كشف العُري ${user.blockedImages.total} صورة له (${user.blockedImages.last7} خلال 7 أيام) — اضغط للعرض`}>
+                        🛡️ {user.blockedImages.total}
+                    </button>
+                )}
                 {d.hasDevice === false && (
                     <span className="link-badge link-nodevice" title="لا معرّف جهاز — لم يدخل من التطبيق قط (الموقع غالباً)">⚠️ بلا جهاز</span>
                 )}

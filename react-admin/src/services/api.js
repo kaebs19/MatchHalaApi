@@ -999,3 +999,8 @@ export const getStoriesInsightsAdmin = async (days = 30) => {
     const response = await api.get('/admin/stories/insights', { params: { days } });
     return response.data;
 };
+// 🔗 ملخّص الصور الممنوعة لمستخدم (صفحة المستخدم)
+export const getBlockedImagesUserSummary = async (userId) => {
+    const response = await api.get(`/admin/blocked-images/user/${userId}/summary`);
+    return response.data;
+};

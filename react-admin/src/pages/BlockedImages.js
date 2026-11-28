@@ -18,7 +18,7 @@ const STATUSES = [
     { key: '', label: 'الكل' }
 ];
 
-function BlurredImage({ id, hasImage }) {
+export function BlurredImage({ id, hasImage }) {
     const [url, setUrl] = useState(null);
     const [shown, setShown] = useState(false);
     useEffect(() => {
