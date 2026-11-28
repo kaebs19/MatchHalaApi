@@ -7,6 +7,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+// ما رُفض قبل «قيد المراجعة» قيل لصاحبه «اختر صورة أخرى» — لا يوضع في ملفه فجأة
+const APPLY_SINCE = new Date('2026-11-28T07:20:00Z');
+
 const notify = (userId, title, body, type) =>
     require('../../services/pushNotificationService').sendNotificationToUser(userId, { title, body }, { type })
         .catch(e => console.error('⚠️ إشعار المراجعة:', e.message));
@@ -45,6 +48,9 @@ async function applyPhoto(item) {
     if (!user || !user.isActive || user.suspension?.isSuspended) return done('inactive', false);
     const r = user.restrictions || {};
     if (r.photoBlocked && (!r.photoBlockedUntil || r.photoBlockedUntil > new Date())) return done('photo_blocked', false);
+    if (new Date(item.createdAt) < APPLY_SINCE) return done('before_review_flow', false);
+    // غيّر صورة ملفه بعدها ← لا نستبدل اختياره الأحدث
+    if (item.source === 'profile' && user.lastPhotoChange && new Date(user.lastPhotoChange) > new Date(item.createdAt)) return done('changed_since', false);
 
     const tmp = path.join(os.tmpdir(), `review-${item._id}.jpg`);
     fs.copyFileSync(src, tmp);
