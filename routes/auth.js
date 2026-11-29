@@ -3,6 +3,17 @@
 
 const express = require('express');
 const router = express.Router();
+
+// ⚠️ كشف العُري لصورة الملف/المعرض: التطبيق الجديد يطلب التحذير بدل «قيد المراجعة»، ويعيد الرفع بـ nudityConfirmed=1 بعد «متأكد»
+const nudityWarnOptions = (req) => ({
+    warn: req.get('X-Supports-Nudity-Warning') === '1',
+    confirmed: String(req.body?.nudityConfirmed || '') === '1'
+});
+const markPublishedAfterWarning = (id, image) => {
+    if (!id) return;
+    require('../models/BlockedImage').updateOne({ _id: id }, { $set: { publishedImage: image } })
+        .catch(e => console.error('⚠️ تسجيل الصورة المنشورة بعد التحذير:', e.message));
+};
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
@@ -1464,11 +1475,14 @@ router.put('/upload-profile-image', protect, upload.single('profileImage'), asyn
         }
 
         // 🛡️ كشف العُري على خادمنا (utils/nudity) — المكشوف يُمنع ويُحفظ للمراجعة
-        const nudity = await require('../utils/nudity').blockIfNude({ filePath: req.file.path, userId: user._id, source: 'profile' });
-        if (nudity) return res.status(nudity.status).json(nudity.body);
+        const nudity = await require('../utils/nudity').blockIfNude({
+            filePath: req.file.path, userId: user._id, source: 'profile', ...nudityWarnOptions(req)
+        });
+        if (nudity && !nudity.published) return res.status(nudity.status).json(nudity.body);
 
         // معالجة الصورة بأحجام متعددة (thumb, medium, original)
         const processed = await processImage(req.file.path, { prefix: 'profile' });
+        if (nudity?.published) markPublishedAfterWarning(nudity.blockedImageId, processed.original);
 
         // حذف النسخ القديمة (thumb/medium/original)
         if (user.photos && user.photos.length > 0) {
@@ -1632,11 +1646,14 @@ router.post('/upload-gallery-photo', protect, upload.single('galleryPhoto'), asy
         }
 
         // 🛡️ كشف العُري على خادمنا (utils/nudity)
-        const nudity = await require('../utils/nudity').blockIfNude({ filePath: req.file.path, userId: user._id, source: 'gallery' });
-        if (nudity) return res.status(nudity.status).json(nudity.body);
+        const nudity = await require('../utils/nudity').blockIfNude({
+            filePath: req.file.path, userId: user._id, source: 'gallery', ...nudityWarnOptions(req)
+        });
+        if (nudity && !nudity.published) return res.status(nudity.status).json(nudity.body);
 
         // معالجة الصورة
         const processed = await processImage(req.file.path, { prefix: 'gallery' });
+        if (nudity?.published) markPublishedAfterWarning(nudity.blockedImageId, processed.original);
 
         // إضافة الصورة بالترتيب التالي
         const nextOrder = currentGallery.length > 0

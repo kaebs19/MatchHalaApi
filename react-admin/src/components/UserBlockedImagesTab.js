@@ -75,6 +75,11 @@ export default function UserBlockedImagesTab({ userId, onChanged }) {
                             <BlurredImage id={item._id} hasImage={item.hasImage} />
                             <div className="bi-body">
                                 <small className="bi-muted">{SOURCES[item.source] || item.source} · {formatDateTime(item.createdAt)}</small>
+                                {item.publishedAfterWarning && (
+                                    <small style={{ color: '#e67e22', fontWeight: 600 }} title="رأى التحذير وضغط «متأكد» — «عُري فعلاً» يحذفها من ملفه">
+                                        ⚠️ نُشرت بعد التحذير
+                                    </small>
+                                )}
                                 <div className="bi-scores">
                                     <span title="إباحي">🔞 {pct(item.scores?.porn)}</span>
                                     <span title="رسوم إباحية">🎨 {pct(item.scores?.hentai)}</span>

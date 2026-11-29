@@ -118,6 +118,56 @@ test('كشف العُري: تمرير، منع، وفشل مفتوح', { skip: !
         }
     });
 
+    await t.test('تحذير بدل التعليق: 409 بلا تسجيل، ثم «متأكد» يُنشر ويُسجَّل، و«عُري فعلاً» يزيله من الملف', async () => {
+        require('../services/pushNotificationService').sendNotificationToUser = async () => {};
+        const User = require('../models/User');
+        const review = require('../utils/nudity/review');
+        const owner = (await User.collection.insertOne({ name: 'سلمى', email: 's@t.t', isActive: true, createdAt: new Date() })).insertedId;
+        process.env.NSFW_BLOCK_THRESHOLD = '0.000001';
+
+        const first = await makeImage('warn1.jpg');
+        const warning = await nudity.blockIfNude({ filePath: first, userId: owner, source: 'profile', warn: true });
+        assert.equal(warning.status, 409);
+        assert.equal(warning.body.code, 'IMAGE_NUDITY_WARNING');
+        assert.match(warning.body.message, /حظر حسابك وجهازك/);
+        assert.ok(!fs.existsSync(first), 'المرفوع قبل التأكيد يُحذف');
+        assert.equal(await BlockedImage.countDocuments({ user: owner }), 0, 'لا سجلّ قبل التأكيد');
+
+        const second = await makeImage('warn2.jpg');
+        const ok = await nudity.blockIfNude({ filePath: second, userId: owner, source: 'profile', warn: true, confirmed: true });
+        const gal = await makeImage('warn3.jpg');
+        const okGal = await nudity.blockIfNude({ filePath: gal, userId: owner, source: 'gallery', warn: true, confirmed: true });
+        delete process.env.NSFW_BLOCK_THRESHOLD;
+        assert.equal(ok.published, true);
+        assert.ok(fs.existsSync(second), 'المؤكَّد يبقى ليُنشر');
+        const rec = await BlockedImage.findById(ok.blockedImageId).lean();
+        assert.equal(rec.publishedAfterWarning, true);
+        assert.equal(rec.status, 'pending');
+
+        // نُشرت (كما يفعل المسار) ثم قرار المشرف
+        await BlockedImage.updateOne({ _id: ok.blockedImageId }, { $set: { publishedImage: '/uploads/profiles/w.jpg' } });
+        await BlockedImage.updateOne({ _id: okGal.blockedImageId }, { $set: { publishedImage: '/uploads/gallery/g.jpg' } });
+        await User.updateOne({ _id: owner }, { $set: {
+            profileImage: '/uploads/profiles/w.jpg',
+            photos: [{ original: '/uploads/gallery/g.jpg', order: 1 }, { original: '/uploads/gallery/keep.jpg', order: 2 }]
+        } });
+        // «خطأ في الكشف» لا يضعها مرة ثانية
+        assert.equal((await review.onReviewed(await BlockedImage.findById(ok.blockedImageId).lean(), 'false_positive')).applied, null);
+        assert.deepEqual(await review.onReviewed(await BlockedImage.findById(ok.blockedImageId).lean(), 'confirmed'), { removed: true });
+        assert.deepEqual(await review.onReviewed(await BlockedImage.findById(okGal.blockedImageId).lean(), 'confirmed'), { removed: true });
+        const u = await User.findById(owner).lean();
+        assert.equal(u.profileImage, null);
+        assert.deepEqual(u.photos.map(p => p.original), ['/uploads/gallery/keep.jpg']);
+        // غيّرها صاحبها بعدها ← لا تُمسّ صورته الجديدة
+        await User.updateOne({ _id: owner }, { $set: { profileImage: '/uploads/profiles/new.jpg' } });
+        assert.deepEqual(await review.onReviewed(await BlockedImage.findById(ok.blockedImageId).lean(), 'confirmed'), { removed: false });
+        for (const d of await BlockedImage.find({ user: owner }).lean()) {
+            const f = nudity.blockedFilePath(d.file);
+            if (f) try { fs.unlinkSync(f); } catch (e) { /* ignore */ }
+        }
+        try { fs.unlinkSync(second); fs.unlinkSync(gal); } catch (e) { /* ignore */ }
+    });
+
     await t.test('مطفأ أو الخدمة غائبة: يمرّ بلا فحص', async () => {
         const img = await makeImage('off.jpg');
         process.env.NSFW_CHECK = '0';

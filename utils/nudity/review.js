@@ -36,7 +36,7 @@ async function removeStory(item) {
 async function applyPhoto(item) {
     const BlockedImage = require('../../models/BlockedImage');
     const User = require('../../models/User');
-    if (item.appliedAt || !['profile', 'gallery'].includes(item.source)) return null;
+    if (item.appliedAt || item.publishedAfterWarning || !['profile', 'gallery'].includes(item.source)) return null;
     const { blockedFilePath } = require('./index');
     const src = blockedFilePath(item.file);
     const done = async (note, applied) => {
@@ -81,6 +81,28 @@ async function applyPhoto(item) {
     return done('applied', true);
 }
 
+/** ⚠️ نُشرت بعد التحذير و«متأكد» ثم أكّد المشرف العُري ← تُزال من الملف/المعرض إن كانت ما زالت فيه */
+async function removePublishedPhoto(item) {
+    if (!item.publishedAfterWarning || !item.publishedImage) return false;
+    const User = require('../../models/User');
+    const user = await User.findById(item.user);
+    if (!user) return false;
+    let removed = false;
+    if (item.source === 'profile' && user.profileImage === item.publishedImage) {
+        require('../photoHistory').archivePhoto(user, user.profileImage, { reason: 'admin_removed' });
+        user.profileImage = null;
+        if (user.photos?.length) user.photos = user.photos.filter(p => p.order !== 0);
+        removed = true;
+    } else if (item.source === 'gallery' && (user.photos || []).some(p => p.original === item.publishedImage)) {
+        user.photos = user.photos.filter(p => p.original !== item.publishedImage);
+        removed = true;
+    }
+    if (!removed) return false;
+    await user.save();
+    notify(item.user, '🗑️ حُذفت صورتك', 'حذف فريق هلا صورة من ملفك لمخالفتها سياسة المحتوى.', 'photo_action');
+    return true;
+}
+
 /** بعد قرار المشرف */
 async function onReviewed(item, status) {
     if (status === 'false_positive') {
@@ -88,8 +110,11 @@ async function onReviewed(item, status) {
         const applied = await applyPhoto(item);
         return { released, applied };
     }
-    if (status === 'confirmed') return { removed: await removeStory(item) };
+    if (status === 'confirmed') {
+        if (item.publishedAfterWarning) return { removed: await removePublishedPhoto(item) };
+        return { removed: await removeStory(item) };
+    }
     return {};
 }
 
-module.exports = { onReviewed, releaseStory, removeStory, applyPhoto };
+module.exports = { onReviewed, releaseStory, removeStory, applyPhoto, removePublishedPhoto };

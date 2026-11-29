@@ -122,6 +122,11 @@ export default function BlockedImages({ onViewUserDetail, onCountChange }) {
                                         <div>
                                             <b>{item.user?.name || 'حساب محذوف'}</b>
                                             <small>{SOURCES[item.source] || item.source} · {formatDateTime(item.createdAt)}</small>
+                                {item.publishedAfterWarning && (
+                                    <small style={{ color: '#e67e22', fontWeight: 600 }} title="رأى التحذير وضغط «متأكد» — «عُري فعلاً» يحذفها من ملفه">
+                                        ⚠️ نُشرت بعد التحذير
+                                    </small>
+                                )}
                                         </div>
                                     </div>
                                     <div className="bi-scores">

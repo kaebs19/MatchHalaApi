@@ -106,9 +106,29 @@ async function checkImageFile(filePath) {
  * hold=true (القصص): لا رفض — يُحفظ السجلّ ويبقى الملف، ويُرجع { held, blockedImageId } فتُنشر القصة محجوبة حتى المراجعة.
  * بدونه (صورة الملف/المعرض): 422 برسالة «قيد المراجعة» — «خطأ في الكشف» يضعها في الملف تلقائياً (./review).
  */
-async function blockIfNude({ filePath, userId, source, hold = false }) {
+/**
+ * warn=true (التطبيق يرسل X-Supports-Nudity-Warning: 1 — صورة الملف/المعرض، ٣٠ نوفمبر، قرار المالك «بلا منع»):
+ *   بلا confirmed ← 409 IMAGE_NUDITY_WARNING ولا شيء يُحفظ (التطبيق يعرض «تراجع/متأكد»)؛
+ *   مع confirmed ← تُنشر كالمعتاد ويُسجَّل السجلّ للمشرف { published, blockedImageId }.
+ * النسخ القديمة بلا الترويسة ← «قيد المراجعة» كما كان.
+ */
+async function blockIfNude({ filePath, userId, source, hold = false, warn = false, confirmed = false }) {
     const result = await checkImageFile(filePath);
     if (!result.nude) return null;
+
+    if (warn && !confirmed) {
+        try { fs.unlinkSync(filePath); } catch (e) { /* ignore */ }
+        return {
+            status: 409,
+            body: {
+                success: false,
+                code: 'IMAGE_NUDITY_WARNING',
+                message: 'فحوصاتنا تشير إلى أن هذه الصورة قد تحتوي على عُري أو محتوى جنسي. إن كانت عارية أو جنسية أو مخالفة لسياسة المنصة فسيتم حظر حسابك وجهازك. يُرجى مراعاة الاستخدام.',
+                messageEn: 'Our checks indicate this photo may contain nudity or sexual content. If it is nude, sexual or otherwise against our policy, your account and device will be banned. Please use the app responsibly.'
+            }
+        };
+    }
+    const publish = warn && confirmed;
 
     let saved = null;
     try {
@@ -121,18 +141,19 @@ async function blockIfNude({ filePath, userId, source, hold = false }) {
         console.error('🛡️ تعذّر حفظ نسخة الصورة الممنوعة:', e.message);
         saved = null;
     }
-    if (!hold) { try { fs.unlinkSync(filePath); } catch (e) { /* ignore */ } }
+    if (!hold && !publish) { try { fs.unlinkSync(filePath); } catch (e) { /* ignore */ } }
 
     // ⚠️ لا عقوبة هنا: أغلب ما يمنعه النموذج صور عادية — المنع والتصعيد عند تأكيد المشرف (./escalation)
     const banned = null;
     let record = null;
     try {
         const BlockedImage = require('../../models/BlockedImage');
-        record = await BlockedImage.create({ user: userId, source, file: saved, scores: result.scores });
+        record = await BlockedImage.create({ user: userId, source, file: saved, scores: result.scores, publishedAfterWarning: publish });
     } catch (e) {
         console.error('🛡️ تعذّر تسجيل الصورة الممنوعة:', e.message);
     }
     if (hold) return { held: true, blockedImageId: record?._id || null };
+    if (publish) return { published: true, blockedImageId: record?._id || null };
 
     const day = banned ? new Date(banned.until).toLocaleString('ar-SA', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }) : null;
     return {

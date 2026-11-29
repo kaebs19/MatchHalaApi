@@ -19,6 +19,10 @@ const blockedImageSchema = new mongoose.Schema({
     // صورة الملف/المعرض: «خطأ في الكشف» يضعها في الملف تلقائياً مرة واحدة
     appliedAt: { type: Date, default: null },
     applyNote: { type: String, default: null },
+    // ⚠️ تحذير بدل التعليق (٣٠ نوفمبر، صورة الملف/المعرض): صاحبها رأى التحذير وضغط «متأكد» فنُشرت فوراً.
+    //    «عُري فعلاً» ← تُزال من ملفه (review.removePublishedPhoto)؛ «خطأ في الكشف» ← لا شيء (ظاهرة أصلاً)
+    publishedAfterWarning: { type: Boolean, default: false },
+    publishedImage: { type: String, default: null },
     createdAt: { type: Date, default: Date.now }
 });
 
