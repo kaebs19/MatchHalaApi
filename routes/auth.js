@@ -723,15 +723,17 @@ router.get('/me', protect, async (req, res) => {
         // ✅ تحويل photos إلى مصفوفة strings (URLs كاملة)
         // الباكند يخزنها كـ objects {original, medium, thumbnail, order}
         // iOS يتوقعها كـ [String] — نرسل الـ medium أو original
+        // ⚠️ photoOrders بالترتيب نفسه: حذف صورة المعرض بـ order الخادم (فيه فجوات، وorder:0 عند بعضهم) —
+        //    كان التطبيق يستنتجه من الفهرس فيعود «الصورة غير موجودة» أو يحذف صورة أخرى
         if (userObj.photos && Array.isArray(userObj.photos)) {
-            userObj.photos = userObj.photos.map(photo => {
-                if (typeof photo === 'string') {
-                    return getFullUrl(photo);
-                }
+            const pairs = userObj.photos.map(photo => {
+                if (typeof photo === 'string') return { url: getFullUrl(photo), order: null };
                 // photo object: استخدم medium أو original
                 const imgPath = photo.medium || photo.original || photo.thumbnail;
-                return getFullUrl(imgPath);
-            }).filter(Boolean);
+                return { url: getFullUrl(imgPath), order: Number.isInteger(photo.order) ? photo.order : null };
+            }).filter(p => p.url);
+            userObj.photos = pairs.map(p => p.url);
+            userObj.photoOrders = pairs.map(p => p.order);
         }
 
         // ✅ حقول محسوبة: برج + رتبة + عيد ميلاد + VIP + تاريخ الانضمام
