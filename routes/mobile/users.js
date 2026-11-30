@@ -684,7 +684,7 @@ router.get('/users/:id/profile', protect, async (req, res) => {
         }
 
         const user = await User.findById(id).select(
-            'name profileImage photos birthDate gender country bio interests isOnline lastLogin isPremium premiumExpiresAt verification vipBadge location blockedUsers isActive selfHidden.active bannedWords suspension hidden createdAt stats showDistance acceptingRequests premiumOnlyRequests privacySettings stealthMode showAge showCountry role'
+            'name profileImage photos birthDate gender country bio interests prompts isOnline lastLogin isPremium premiumExpiresAt verification vipBadge location blockedUsers isActive selfHidden.active bannedWords suspension hidden createdAt stats showDistance acceptingRequests premiumOnlyRequests privacySettings stealthMode showAge showCountry role'
         ).lean();
 
         if (!user) {
@@ -816,6 +816,8 @@ router.get('/users/:id/profile', protect, async (req, res) => {
             country: hideCountry ? null : user.country,
             bio: user.bio,
             interests: user.interests || [],
+            // 💬 أسئلة التعارف — الرد على جواب يبدأ طلب محادثة عادياً (حدوده وفلاتره)
+            prompts: require('../../config/profilePrompts').serializePrompts(user.prompts),
             isOnline: hidePresence ? false : user.isOnline,
             lastLogin: hidePresence ? null : user.lastLogin,
             isPremium: userIsPremiumValid,

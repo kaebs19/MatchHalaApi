@@ -117,6 +117,14 @@ const userSchema = new mongoose.Schema({
         type: String,
         trim: true
     }],
+    // 💬 أسئلة التعارف (config/profilePrompts.js) — حتى 3، الجواب ≤150 بعد الفلاتر
+    prompts: {
+        type: [new mongoose.Schema({
+            key: { type: String, required: true },
+            answer: { type: String, maxlength: 150 }
+        }, { _id: false })],
+        default: undefined
+    },
     // نوع التسجيل (app, google, apple, facebook)
     authProvider: {
         type: String,
