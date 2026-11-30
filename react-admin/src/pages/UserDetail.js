@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { userBioAction,
     editUserBio,
+    deleteUserPrompt,
     getUserActivity,
     suspendUser,
     unsuspendUser,
@@ -1669,6 +1670,34 @@ function UserDetail({ userId, onBack, onNavigateToUser, onViewConversation, init
                                 )}
                             </div>
                         </div>
+
+                        {/* 💬 أسئلة التعارف */}
+                        {userData?.promptsView?.length > 0 && (
+                            <div className="bio-section">
+                                <h4 style={{margin:0}}>💬 أسئلة التعارف ({userData.promptsView.length}/3)</h4>
+                                <div className="bio-content">
+                                    {userData.promptsView.map(p => (
+                                        <div key={p.key} style={{display:'flex',alignItems:'flex-start',gap:10,padding:'8px 0',borderBottom:'1px solid var(--border-color, rgba(0,0,0,0.08))'}}>
+                                            <div style={{flex:1}}>
+                                                <div style={{fontSize:12,opacity:0.7}}>{p.question}</div>
+                                                <div style={{fontWeight:600}}>{p.answer}</div>
+                                            </div>
+                                            <button
+                                                onClick={async () => {
+                                                    if (!window.confirm('حذف هذا الجواب؟ يصل صاحبه إشعار.')) return;
+                                                    try {
+                                                        const r = await deleteUserPrompt(userId, p.key);
+                                                        if (r.success) { showToast('حُذف الجواب','success'); fetchUserActivity(); }
+                                                        else showToast(r.message || 'فشل الحذف','error');
+                                                    } catch (e) { showToast('فشل الحذف','error'); }
+                                                }}
+                                                style={{padding:'4px 12px',borderRadius:8,border:'none',background:'#ef4444',color:'#fff',fontSize:12,fontWeight:700,cursor:'pointer'}}
+                                            >🗑️ حذف</button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
 
                         {/* Privacy Settings */}
                         {user.privacySettings && (

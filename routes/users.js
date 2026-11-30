@@ -892,6 +892,23 @@ router.put('/:id', protect, adminOnly, async (req, res) => {
     }
 });
 
+// @route   DELETE /api/users/:id/prompts/:key
+// @desc    💬 حذف جواب سؤال تعارف مخالف (adminOnly ← يُسجَّل في سجلّ الإشراف) + إشعار لصاحبه
+router.delete('/:id/prompts/:key', protect, adminOnly, async (req, res) => {
+    try {
+        const r = await User.updateOne({ _id: req.params.id }, { $pull: { prompts: { key: req.params.key } } });
+        if (!r.modifiedCount) return res.status(404).json({ success: false, message: 'الجواب غير موجود' });
+        require('../services/pushNotificationService').sendNotificationToUser(req.params.id, {
+            title: '🗑️ حُذف أحد أجوبتك',
+            body: 'حذف فريق هلا جواباً من «أسئلة التعارف» في ملفك لمخالفته سياسة المحتوى.'
+        }, { type: 'photo_action' }).catch(() => null);
+        res.json({ success: true, message: 'حُذف الجواب' });
+    } catch (error) {
+        console.error('خطأ في حذف جواب التعارف:', error);
+        res.status(500).json({ success: false, message: 'خطأ في السيرفر' });
+    }
+});
+
 // @route   PUT /api/users/:id/bio-action
 // @desc    Ban or restore user bio (admin)
 // @access  Private/Admin
@@ -1214,6 +1231,8 @@ router.get('/:id/activity', protect, adminOnly, async (req, res) => {
             success: true,
             data: {
                 user,
+                // 💬 أسئلة التعارف بنصّ السؤال (المخزَّن مفتاح وجواب)
+                promptsView: require('../config/profilePrompts').serializePrompts(user.prompts),
                 stats,
                 conversations: conversationsWithViolations,
                 // ✅ زيادة من 10 إلى 30 + كشف الصور المؤقتة المنتهية للإشراف

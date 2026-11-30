@@ -86,6 +86,25 @@ test('أسئلة التعارف', { skip: !hasMongod && 'mongod غير متوف�
     assert.equal(prompts.length, 2);
     assert.equal(prompts[1].answer, 'الكبسة');
 
+    // 🛡️ المشرف يحذف جواباً
+    const adminMw = require('../middleware/auth');
+    adminMw.adminOnly = (req, res, next) => next();
+    const admin = express();
+    admin.use(express.json());
+    admin.use('/api/users', require('../routes/users'));
+    const adminServer = admin.listen(0);
+    const adminBase = `http://127.0.0.1:${adminServer.address().port}/api/users`;
+    require('../services/pushNotificationService').sendNotificationToUser = async () => ({});
+    const del = await new Promise((resolve) => {
+        const r = http.request(`${adminBase}/${me}/prompts/food`, { method: 'DELETE', headers: { 'x-test-user': String(other) } }, (res) => {
+            let d = ''; res.on('data', c => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(d) }));
+        });
+        r.end();
+    });
+    assert.equal(del.status, 200, JSON.stringify(del.body));
+    assert.deepEqual((await call('GET', '/profile-prompts', { user: me })).body.data.mine.map(p => p.key), ['laugh']);
+    adminServer.close();
+
     // المسح
     assert.equal((await call('PUT', '/profile-prompts', { user: me, json: { prompts: [] } })).status, 200);
     assert.deepEqual((await call('GET', '/profile-prompts', { user: me })).body.data.mine, []);

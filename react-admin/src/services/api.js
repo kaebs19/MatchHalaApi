@@ -765,6 +765,11 @@ export const userBioAction = async (userId, action, reason) => {
 };
 
 // ✅ تعديل نبذة المستخدم مباشرة (admin)
+export const deleteUserPrompt = async (userId, key) => {
+    const response = await api.delete(`/users/${userId}/prompts/${encodeURIComponent(key)}`);
+    return response.data;
+};
+
 export const editUserBio = async (userId, bio) => {
     const response = await api.put(`/users/${userId}/bio`, { bio });
     return response.data;
