@@ -76,6 +76,7 @@ const NOTIFICATION_TYPES = {
     'story_screenshot':     { category: 'social', groupable: true, adminOnly: false },
     'friend_story':         { category: 'social', groupable: true, adminOnly: false },
     'story_expiring':       { category: 'personal', groupable: false, adminOnly: false },
+    'story_countdown':      { category: 'personal', groupable: false, adminOnly: false },
     // 🎲 هلا لودو — دعوة/قبول/اعتذار (تُحفظ: تبويب «الألعاب» في الإشعارات). «دورك» ludo_turn لا يُحفظ
     'ludo_invite':          { category: 'social', groupable: false, adminOnly: false },
     'ludo_accepted':        { category: 'social', groupable: false, adminOnly: false },

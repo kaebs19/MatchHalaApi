@@ -333,6 +333,74 @@ test('القصص التفاعلية والجمهور', { skip: !hasMongod && 'mo
         await call('POST', '/stories/archive/delete', { user: ids.stranger, json: { ids: [b] } });
     });
 
+    await t.test('🧩 اختبار ومنزلق وعدّ تنازلي: النشر، الإخفاء قبل الجواب، مرة واحدة، والتذكير', async () => {
+        require('../services/pushNotificationService').sendNotificationToUser = async () => ({ pushed: true });
+        const endsAt = new Date(Date.now() + 3600 * 1000).toISOString();
+        const r = await call('POST', '/stories', { user: ids.owner, form: {
+            image: png,
+            quiz: JSON.stringify({ question: 'عاصمة السعودية؟', options: ['جدة', 'الرياض', 'الدمام'], correct: 1, x: 0.5, y: 0.3, size: 0.7 }),
+            slider: JSON.stringify({ question: 'كم تحب القهوة؟', emoji: '😍', x: 0.5, y: 0.6, size: 0.7 }),
+            countdown: JSON.stringify({ title: 'المباراة', endsAt, x: 0.5, y: 0.8, size: 0.7 })
+        } });
+        assert.equal(r.status, 201, JSON.stringify(r.body));
+        const id = r.body.data.story._id;
+        assert.equal(r.body.data.story.quiz.correct, 1, 'صاحبها يرى الصحيح');
+        assert.deepEqual(r.body.data.story.quiz.counts, [0, 0, 0]);
+
+        // المشاهد قبل الجواب: لا صحيح ولا أعداد ولا متوسط
+        const before = (await call('GET', `/users/${ids.owner}/stories`, { user: ids.stranger })).body.data.stories.find(s => s._id === id);
+        assert.equal(before.quiz.correct, undefined);
+        assert.equal(before.quiz.counts, undefined);
+        assert.equal(before.quiz.myAnswer, null);
+        assert.equal(before.slider.average, undefined);
+        assert.equal(before.countdown.reminded, false);
+
+        const q = await call('POST', `/stories/${id}/quiz`, { user: ids.stranger, json: { option: 0 } });
+        assert.equal(q.status, 200, JSON.stringify(q.body));
+        assert.deepEqual(q.body.data, { counts: [1, 0, 0], correct: 1, myAnswer: 0 });
+        const q2 = await call('POST', `/stories/${id}/quiz`, { user: ids.stranger, json: { option: 1 } });
+        assert.equal(q2.body.data.myAnswer, 0, 'لا يُغيَّر الجواب');
+        assert.deepEqual(q2.body.data.counts, [1, 0, 0]);
+        assert.equal((await call('POST', `/stories/${id}/quiz`, { user: ids.stranger, json: { option: 9 } })).status, 400);
+        assert.equal((await call('POST', `/stories/${id}/quiz`, { user: ids.owner, json: { option: 1 } })).status, 400);
+
+        const s1 = await call('POST', `/stories/${id}/slider`, { user: ids.stranger, json: { value: 1 } });
+        const s2 = await call('POST', `/stories/${id}/slider`, { user: ids.friend, json: { value: 0.5 } });
+        assert.equal(s1.body.data.average, 1);
+        assert.equal(s2.body.data.average, 0.75);
+        assert.equal(s2.body.data.count, 2);
+        assert.equal((await call('POST', `/stories/${id}/slider`, { user: ids.friend, json: { value: 0 } })).body.data.average, 0.75);
+
+        const rem = await call('POST', `/stories/${id}/countdown/remind`, { user: ids.stranger, json: { on: true } });
+        assert.equal(rem.status, 200, JSON.stringify(rem.body));
+        await call('POST', `/stories/${id}/countdown/remind`, { user: ids.stranger, json: { on: true } });
+        const after = (await call('GET', `/users/${ids.owner}/stories`, { user: ids.stranger })).body.data.stories.find(s => s._id === id);
+        assert.equal(after.countdown.reminded, true);
+        assert.equal(after.quiz.correct, 1);
+        assert.equal(after.slider.myValue, 1);
+        const own = (await call('GET', '/stories/me', { user: ids.owner })).body.data.stories.find(s => s._id === id);
+        assert.equal(own.countdown.reminders, 1, 'التذكير المكرّر لا يُعدّ مرتين');
+
+        // الموعد يحلّ ← إشعار واحد
+        const Reminder = require('../models/StoryCountdownReminder');
+        await Reminder.updateMany({}, { $set: { endsAt: new Date(Date.now() - 1000) } });
+        const { sweepCountdownReminders } = require('../utils/storyStickers');
+        assert.equal(await sweepCountdownReminders(), 1);
+        assert.equal(await sweepCountdownReminders(), 0, 'مرة واحدة');
+
+        // نصّ محظور ← يُرفض، وإيموجي فيه حروف ← يُرفض
+        const bad = await call('POST', '/stories', { user: ids.owner, form: { image: png,
+            quiz: JSON.stringify({ question: 'ضيفني سناب abc_123', options: ['أ', 'ب'], correct: 0, x: 0.5, y: 0.5, size: 0.6 }) } });
+        assert.equal(bad.status, 422);
+        const badEmoji = await call('POST', '/stories', { user: ids.owner, form: { image: png,
+            slider: JSON.stringify({ question: 'س', emoji: 'snap', x: 0.5, y: 0.5, size: 0.6 }) } });
+        assert.equal(badEmoji.status, 400);
+        const late = await call('POST', '/stories', { user: ids.owner, form: { image: png,
+            countdown: JSON.stringify({ title: 'بعيد', endsAt: new Date(Date.now() + 40 * 86400000).toISOString(), x: 0.5, y: 0.5, size: 0.6 }) } });
+        assert.equal(late.status, 400);
+        await call('DELETE', `/stories/${id}`, { user: ids.owner });
+    });
+
     await t.test('حذف دفعة: قصصي فقط، وقصة غيري تبقى', async () => {
         const other = await call('POST', '/stories', { user: ids.friend, form: { image: png } });
         const otherId = other.body.data.story._id;

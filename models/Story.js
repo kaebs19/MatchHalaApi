@@ -43,6 +43,36 @@ const storySchema = new mongoose.Schema({
         }, { _id: false }),
         default: undefined
     },
+    // 🧩 ملصقات تفاعلية (utils/storyStickers.js) — مرسومة في الصورة، والعارض يرسمها حيّة فوقها
+    quiz: {
+        type: new mongoose.Schema({
+            question: { type: String, maxlength: 80 },
+            options: [{ type: String, maxlength: 25 }],
+            correct: Number,
+            counts: { type: [Number], default: undefined },
+            x: Number, y: Number, size: Number
+        }, { _id: false }),
+        default: undefined
+    },
+    slider: {
+        type: new mongoose.Schema({
+            question: { type: String, maxlength: 80 },
+            emoji: { type: String, maxlength: 12 },
+            count: { type: Number, default: 0 },
+            sum: { type: Number, default: 0 },
+            x: Number, y: Number, size: Number
+        }, { _id: false }),
+        default: undefined
+    },
+    countdown: {
+        type: new mongoose.Schema({
+            title: { type: String, maxlength: 40 },
+            endsAt: Date,
+            reminders: { type: Number, default: 0 },
+            x: Number, y: Number, size: Number
+        }, { _id: false }),
+        default: undefined
+    },
     // 👥 من يراها: everyone أو friends (utils/storyAudience.js)
     audience: { type: String, enum: ['everyone', 'friends'], default: 'everyone' },
     width: { type: Number, default: null },

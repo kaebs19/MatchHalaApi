@@ -20,6 +20,7 @@ const { notifyStoryScreenshot, notifyFriendsOfStory } = require('../../utils/sto
 const { audienceClause, canSeeAudience, areFriends, parseAudience, friendIdsOf } = require('../../utils/storyAudience');
 const { blockIfNude } = require('../../utils/nudity');
 const storyArchive = require('../../utils/storyArchive');
+const storyStickers = require('../../utils/storyStickers');
 
 // القصص النشطة: 5 مجاناً (كانت 3 حتى ٢٨ نوفمبر — طلب المالك)، 10 لمشترك هلا+
 const STORY_MAX_ACTIVE = { free: 5, premium: 10 };
@@ -80,7 +81,7 @@ const serializePoll = (poll, { owner, myVote }) => {
     };
 };
 
-const serialize = (story, { owner = false, viewed = false, myReaction = null, myVote = null } = {}) => ({
+const serialize = (story, { owner = false, viewed = false, myReaction = null, myVote = null, myView = null } = {}) => ({
     _id: story._id,
     kind: story.kind || 'image',
     text: story.kind === 'text' ? story.text : undefined,
@@ -93,6 +94,7 @@ const serialize = (story, { owner = false, viewed = false, myReaction = null, my
     locationTag: story.locationTag?.place ? story.locationTag : undefined,
     poll: serializePoll(story.poll, { owner, myVote }),
     askBox: story.askBox?.prompt ? story.askBox : undefined,
+    ...storyStickers.serializeStickers(story, { owner, view: myView }),
     audience: story.audience || 'everyone',
     ...(owner
         ? { viewCount: story.viewCount || 0, screenshotCount: story.screenshotCount || 0, reactionCount: story.reactionCount || 0, held: !!story.heldAt, heldReason: story.heldAt ? (story.heldReason || 'reports') : undefined }
@@ -147,6 +149,12 @@ router.post('/stories', protect, receiveStoryImage, async (req, res) => {
             unlinkQuiet(uploaded);
             return res.status(interactive.error.status).json({ success: false, message: interactive.error.message, code: interactive.error.code });
         }
+        // 🧩 اختبار / منزلق / عدّ تنازلي — بالقواعد نفسها
+        const stickers = await storyStickers.parseStickers(req.body, textBlocked, BLOCKED_TEXT);
+        if (stickers.error) {
+            unlinkQuiet(uploaded);
+            return res.status(stickers.error.status).json({ success: false, message: stickers.error.message, code: stickers.error.code });
+        }
 
         // 🛡️ كشف العُري على خادمنا (utils/nudity) — المكشوف يُمنع ويُحفظ للمراجعة
         // ⏸ اشتباه العُري لا يرفض: القصة تُنشر محجوبة عن الآخرين حتى يراجعها المشرف (utils/nudity/review.js)
@@ -177,6 +185,9 @@ router.post('/stories', protect, receiveStoryImage, async (req, res) => {
             ...(locationTag ? { locationTag } : {}),
             ...(interactive.poll ? { poll: interactive.poll } : {}),
             ...(interactive.askBox ? { askBox: interactive.askBox } : {}),
+            ...(stickers.quiz ? { quiz: stickers.quiz } : {}),
+            ...(stickers.slider ? { slider: stickers.slider } : {}),
+            ...(stickers.countdown ? { countdown: stickers.countdown } : {}),
             audience: parseAudience(req.body?.audience),
             ownerArchive: wantsArchive(req.body),
             width: info.width,
@@ -383,11 +394,13 @@ router.get('/users/:userId/stories', protect, async (req, res) => {
         let viewedSet = new Set();
         const reactionMap = new Map();
         const voteMap = new Map();
+        const viewMap = new Map();
         if (!isOwner && stories.length) {
             const seen = await StoryView.find({ viewer: req.user._id, story: { $in: stories.map(s => s._id) } })
-                .select('story reaction pollVote').lean();
+                .select('story reaction pollVote quizAnswer sliderValue countdownRemind').lean();
             viewedSet = new Set(seen.map(v => String(v.story)));
             seen.forEach(v => {
+                viewMap.set(String(v.story), v);
                 if (v.reaction) reactionMap.set(String(v.story), v.reaction);
                 if (v.pollVote === 0 || v.pollVote === 1) voteMap.set(String(v.story), v.pollVote);
             });
@@ -401,7 +414,8 @@ router.get('/users/:userId/stories', protect, async (req, res) => {
                     owner: isOwner,
                     viewed: viewedSet.has(String(s._id)),
                     myReaction: reactionMap.get(String(s._id)) || null,
-                    myVote: voteMap.has(String(s._id)) ? voteMap.get(String(s._id)) : null
+                    myVote: voteMap.has(String(s._id)) ? voteMap.get(String(s._id)) : null,
+                    myView: viewMap.get(String(s._id)) || null
                 })),
                 muted
             }
@@ -829,6 +843,126 @@ router.post('/stories/:storyId/poll', protect, async (req, res) => {
     }
 });
 
+/** 🧩 ما يلزم كل تفاعل مع ملصق: القصة ظاهرة له، ليست قصته، ولا حظر — ثم المشاهدة (upsert) */
+async function stickerTarget(req, res, field) {
+    const { storyId } = req.params;
+    if (!mongoose.isValidObjectId(storyId)) { res.status(400).json({ success: false, message: 'طلب غير صالح' }); return null; }
+    const story = await Story.findOne(visibleFilter({ _id: storyId, [field]: { $exists: true } }))
+        .select(`user audience ${field.split('.')[0]}`).lean();
+    const notFound = () => res.status(404).json({ success: false, message: 'القصة غير موجودة أو انتهت', code: 'STORY_NOT_FOUND' });
+    if (!story || !(await canSeeAudience(story, req.user._id))) { notFound(); return null; }
+    if (String(story.user) === String(req.user._id)) {
+        res.status(400).json({ success: false, message: 'هذا ملصق قصتك', code: 'STORY_OWN_STICKER' });
+        return null;
+    }
+    if ((await getBlockState(req.user._id, story.user)).blocked) { notFound(); return null; }
+    const isHidden = !!req.user.stealthMode || req.user.role === 'admin';
+    await StoryView.updateOne(
+        { story: story._id, viewer: req.user._id },
+        { $setOnInsert: { owner: story.user, isHidden, viewedAt: new Date() } },
+        { upsert: true }
+    );
+    return story;
+}
+
+// @route   POST /api/mobile/stories/:storyId/quiz   { option }
+// @desc    🧩 جواب الاختبار — مرة واحدة؛ يُرجع الأعداد والصحيح بعده
+router.post('/stories/:storyId/quiz', protect, async (req, res) => {
+    try {
+        const option = req.body?.option;
+        const story = await stickerTarget(req, res, 'quiz.question');
+        if (!story) return;
+        if (!Number.isInteger(option) || option < 0 || option >= story.quiz.options.length) {
+            return res.status(400).json({ success: false, message: 'طلب غير صالح' });
+        }
+        const claimed = await StoryView.updateOne(
+            { story: story._id, viewer: req.user._id, quizAnswer: null },
+            { $set: { quizAnswer: option } }
+        );
+        let quiz = story.quiz;
+        let myAnswer = option;
+        if (claimed.modifiedCount > 0) {
+            const updated = await Story.findOneAndUpdate({ _id: story._id }, { $inc: { [`quiz.counts.${option}`]: 1 } },
+                { returnDocument: 'after', projection: { quiz: 1 } }).lean();
+            quiz = updated?.quiz || quiz;
+            if (global.io) global.io.to(`user:${story.user}`).emit('story:quiz', { storyId: String(story._id), counts: quiz.counts });
+        } else {
+            myAnswer = (await StoryView.findOne({ story: story._id, viewer: req.user._id }).select('quizAnswer').lean())?.quizAnswer ?? option;
+        }
+        res.json({ success: true, data: { counts: quiz.options.map((_, i) => quiz.counts?.[i] || 0), correct: quiz.correct, myAnswer } });
+    } catch (error) {
+        console.error('خطأ في جواب الاختبار:', error);
+        res.status(500).json({ success: false, message: 'فشل الإرسال' });
+    }
+});
+
+// @route   POST /api/mobile/stories/:storyId/slider   { value: 0…1 }
+// @desc    🧩 منزلق الإيموجي — مرة واحدة؛ يُرجع المتوسط بعده
+router.post('/stories/:storyId/slider', protect, async (req, res) => {
+    try {
+        const value = req.body?.value;
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+            return res.status(400).json({ success: false, message: 'طلب غير صالح' });
+        }
+        const story = await stickerTarget(req, res, 'slider.question');
+        if (!story) return;
+        const v = Math.round(value * 1000) / 1000;
+        const claimed = await StoryView.updateOne(
+            { story: story._id, viewer: req.user._id, sliderValue: null },
+            { $set: { sliderValue: v } }
+        );
+        let slider = story.slider;
+        let myValue = v;
+        if (claimed.modifiedCount > 0) {
+            const updated = await Story.findOneAndUpdate({ _id: story._id }, { $inc: { 'slider.count': 1, 'slider.sum': v } },
+                { returnDocument: 'after', projection: { slider: 1 } }).lean();
+            slider = updated?.slider || slider;
+            if (global.io) global.io.to(`user:${story.user}`).emit('story:slider', { storyId: String(story._id), count: slider.count, average: slider.count ? slider.sum / slider.count : null });
+        } else {
+            myValue = (await StoryView.findOne({ story: story._id, viewer: req.user._id }).select('sliderValue').lean())?.sliderValue ?? v;
+        }
+        const average = slider.count > 0 ? Math.round((slider.sum / slider.count) * 1000) / 1000 : null;
+        res.json({ success: true, data: { average, count: slider.count || 0, myValue } });
+    } catch (error) {
+        console.error('خطأ في المنزلق:', error);
+        res.status(500).json({ success: false, message: 'فشل الإرسال' });
+    }
+});
+
+// @route   POST /api/mobile/stories/:storyId/countdown/remind   { on: true|false }
+// @desc    ⏰ «ذكّرني» عند انتهاء العدّ — يُخزَّن خارج المشاهدات (تُحذف بانتهاء القصة)
+router.post('/stories/:storyId/countdown/remind', protect, async (req, res) => {
+    try {
+        const on = req.body?.on !== false;
+        const story = await stickerTarget(req, res, 'countdown.title');
+        if (!story) return;
+        if (new Date(story.countdown.endsAt) <= new Date()) {
+            return res.status(400).json({ success: false, message: 'انتهى العدّ', code: 'COUNTDOWN_ENDED' });
+        }
+        const Reminder = require('../../models/StoryCountdownReminder');
+        const changed = await StoryView.updateOne(
+            { story: story._id, viewer: req.user._id, countdownRemind: !on },
+            { $set: { countdownRemind: on } }
+        );
+        if (on) {
+            await Reminder.updateOne(
+                { story: story._id, user: req.user._id },
+                { $setOnInsert: { owner: story.user, title: story.countdown.title, endsAt: story.countdown.endsAt } },
+                { upsert: true }
+            );
+        } else {
+            await Reminder.deleteOne({ story: story._id, user: req.user._id, sentAt: null });
+        }
+        if (changed.modifiedCount > 0) {
+            await Story.updateOne({ _id: story._id }, { $inc: { 'countdown.reminders': on ? 1 : -1 } });
+        }
+        res.json({ success: true, data: { reminded: on } });
+    } catch (error) {
+        console.error('خطأ في تذكير العدّ:', error);
+        res.status(500).json({ success: false, message: 'فشل الحفظ' });
+    }
+});
+
 router.post('/stories/mute/:userId', protect, async (req, res) => {
     try {
         const { userId } = req.params;
@@ -936,7 +1070,9 @@ router.get('/stories/:storyId/viewers', protect, async (req, res) => {
                         reaction: v.reaction || null,
                         reactedAt: v.reactedAt || null,
                         // 📊 صوته في الاستطلاع (0/1) — اسمه لهلا+ مثل المشاهدة
-                        pollVote: v.pollVote ?? null
+                        pollVote: v.pollVote ?? null,
+                        quizAnswer: v.quizAnswer ?? null,
+                        sliderValue: v.sliderValue ?? null
                     })),
                 isPremiumRequired: false
             }
@@ -1175,6 +1311,7 @@ router.post('/stories/archive/:storyId/repost', protect, async (req, res) => {
             ...(old.locationTag?.place ? { locationTag: old.locationTag } : {}),
             ...(old.poll?.question ? { poll: { ...old.poll, counts: [0, 0] } } : {}),
             ...(old.askBox?.prompt ? { askBox: old.askBox } : {}),
+            ...storyStickers.resetForRepost(old),
             audience: req.body?.audience ? parseAudience(req.body.audience) : (old.audience || 'everyone'),
             ownerArchive: req.body?.archive === undefined ? true : wantsArchive(req.body),
             width: old.width,

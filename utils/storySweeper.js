@@ -56,6 +56,10 @@ function startStorySweeper() {
         // ⏳ تذكير «قصتك تنتهي خلال ساعة» — نفس الدورة (5د، instance 0)
         require('./storyNotifications').remindExpiringStories()
             .catch(e => console.error('⚠️ تذكير انتهاء القصص:', e.message));
+        // ⏰ «ذكّرني» في ملصق العدّ التنازلي
+        require('./storyStickers').sweepCountdownReminders()
+            .then(n => { if (n > 0) console.log(`⏰ تذكيرات العدّ التنازلي: ${n}`); })
+            .catch(e => console.error('⚠️ تذكيرات العدّ التنازلي:', e.message));
     };
     setTimeout(run, 90 * 1000);
     setInterval(run, SWEEP_INTERVAL_MS);

@@ -16,7 +16,11 @@ const storyViewSchema = new mongoose.Schema({
     reaction: { type: String, default: null },
     reactedAt: { type: Date, default: null },
     // 📊 تصويت المشاهد في الاستطلاع (0/1) — مرة واحدة لا يُغيَّر
-    pollVote: { type: Number, default: null }
+    pollVote: { type: Number, default: null },
+    // 🧩 الملصقات الجديدة — مرة واحدة لكل مشاهد
+    quizAnswer: { type: Number, default: null },
+    sliderValue: { type: Number, default: null },
+    countdownRemind: { type: Boolean, default: false }
 }, { timestamps: false });
 
 storyViewSchema.index({ story: 1, viewer: 1 }, { unique: true });
