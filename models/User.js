@@ -125,6 +125,17 @@ const userSchema = new mongoose.Schema({
         }, { _id: false })],
         default: undefined
     },
+    // 💭 حالة المستخدم (utils/userStatus.js): نصّ ≤60 + إيموجي، 24س أو دائمة (expiresAt null)
+    //    ⚠️ ليست `status` — الاسم مستعمل داخل حقول أخرى (bioStatus.status…) وفي نماذج التطبيق
+    userStatus: {
+        type: new mongoose.Schema({
+            text: { type: String, maxlength: 120, default: '' },
+            emoji: { type: String, maxlength: 16, default: '' },
+            expiresAt: { type: Date, default: null },
+            updatedAt: { type: Date }
+        }, { _id: false }),
+        default: undefined
+    },
     // نوع التسجيل (app, google, apple, facebook)
     authProvider: {
         type: String,

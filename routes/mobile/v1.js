@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 
 router.use('/', require('./profilePrompts'));
+router.use('/', require('./userStatus'));
 router.use('/', require('./users'));
 router.use('/', require('./privacy'));
 router.use('/', require('./premium'));

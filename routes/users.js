@@ -909,6 +909,23 @@ router.delete('/:id/prompts/:key', protect, adminOnly, async (req, res) => {
     }
 });
 
+// @route   DELETE /api/users/:id/status
+// @desc    💭 حذف حالة مخالفة (adminOnly ← سجلّ الإشراف) + إشعار لصاحبها
+router.delete('/:id/status', protect, adminOnly, async (req, res) => {
+    try {
+        const r = await User.updateOne({ _id: req.params.id, userStatus: { $exists: true } }, { $unset: { userStatus: 1 } });
+        if (!r.modifiedCount) return res.status(404).json({ success: false, message: 'لا حالة لهذا المستخدم' });
+        require('../services/pushNotificationService').sendNotificationToUser(req.params.id, {
+            title: '🗑️ حُذفت حالتك',
+            body: 'حذف فريق هلا حالتك لمخالفتها سياسة المحتوى.'
+        }, { type: 'photo_action' }).catch(() => null);
+        res.json({ success: true, message: 'حُذفت الحالة' });
+    } catch (error) {
+        console.error('خطأ في حذف الحالة:', error);
+        res.status(500).json({ success: false, message: 'خطأ في السيرفر' });
+    }
+});
+
 // @route   PUT /api/users/:id/bio-action
 // @desc    Ban or restore user bio (admin)
 // @access  Private/Admin
@@ -1233,6 +1250,8 @@ router.get('/:id/activity', protect, adminOnly, async (req, res) => {
                 user,
                 // 💬 أسئلة التعارف بنصّ السؤال (المخزَّن مفتاح وجواب)
                 promptsView: require('../config/profilePrompts').serializePrompts(user.prompts),
+                // 💭 الحالة السارية (null إن انتهت)
+                statusView: require('../utils/userStatus').publicStatus(user.userStatus),
                 stats,
                 conversations: conversationsWithViolations,
                 // ✅ زيادة من 10 إلى 30 + كشف الصور المؤقتة المنتهية للإشراف

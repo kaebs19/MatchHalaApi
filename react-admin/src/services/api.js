@@ -770,6 +770,12 @@ export const deleteUserPrompt = async (userId, key) => {
     return response.data;
 };
 
+// 💭 حذف حالة مخالفة + إشعار لصاحبها
+export const deleteUserStatus = async (userId) => {
+    const response = await api.delete(`/users/${userId}/status`);
+    return response.data;
+};
+
 export const editUserBio = async (userId, bio) => {
     const response = await api.put(`/users/${userId}/bio`, { bio });
     return response.data;

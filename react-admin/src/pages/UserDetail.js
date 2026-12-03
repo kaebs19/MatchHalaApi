@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { userBioAction,
     editUserBio,
-    deleteUserPrompt,
+    deleteUserPrompt, deleteUserStatus,
     getUserActivity,
     suspendUser,
     unsuspendUser,
@@ -1695,6 +1695,38 @@ function UserDetail({ userId, onBack, onNavigateToUser, onViewConversation, init
                                             >🗑️ حذف</button>
                                         </div>
                                     ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* 💭 الحالة */}
+                        {userData?.statusView && (
+                            <div className="bio-section">
+                                <h4 style={{margin:0}}>💭 الحالة</h4>
+                                <div className="bio-content">
+                                    <div style={{display:'flex',alignItems:'center',gap:10,padding:'8px 0'}}>
+                                        <div style={{flex:1}}>
+                                            <div style={{fontWeight:600}}>
+                                                {userData.statusView.emoji} {userData.statusView.text}
+                                            </div>
+                                            <div style={{fontSize:12,opacity:0.7}}>
+                                                {userData.statusView.expiresAt
+                                                    ? `تنتهي ${new Date(userData.statusView.expiresAt).toLocaleString('ar')}`
+                                                    : 'دائمة'}
+                                            </div>
+                                        </div>
+                                        <button
+                                            onClick={async () => {
+                                                if (!window.confirm('حذف هذه الحالة؟ يصل صاحبها إشعار.')) return;
+                                                try {
+                                                    const r = await deleteUserStatus(userId);
+                                                    if (r.success) { showToast('حُذفت الحالة','success'); fetchUserActivity(); }
+                                                    else showToast(r.message || 'فشل الحذف','error');
+                                                } catch (e) { showToast('فشل الحذف','error'); }
+                                            }}
+                                            style={{padding:'4px 12px',borderRadius:8,border:'none',background:'#ef4444',color:'#fff',fontSize:12,fontWeight:700,cursor:'pointer'}}
+                                        >🗑️ حذف</button>
+                                    </div>
                                 </div>
                             </div>
                         )}

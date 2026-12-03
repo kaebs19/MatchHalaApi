@@ -1,0 +1,142 @@
+// اختبار تكامل حالة المستخدم: الحفظ، الفلاتر، الانتهاء، الدفعة، الحظر، الملف، وحذف المشرف
+// node --test tests/userStatus.integration.test.js   (يُتخطّى إن لم يتوفر mongod)
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn, spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+
+const hasMongod = spawnSync('which', ['mongod']).status === 0;
+const PORT = 27098;
+const dbPath = fs.mkdtempSync(path.join(os.tmpdir(), 'status-test-'));
+let mongod, server, base;
+
+const auth = require('../middleware/auth');
+auth.protect = async (req, res, next) => {
+    const User = require('../models/User');
+    req.user = await User.findById(req.headers['x-test-user']);
+    if (!req.user) return res.status(401).json({ success: false });
+    next();
+};
+const mongoose = require('mongoose');
+const express = require('express');
+
+function call(method, url, { user, json } = {}) {
+    return new Promise((resolve, reject) => {
+        const headers = { 'x-test-user': String(user) };
+        const body = json ? Buffer.from(JSON.stringify(json)) : null;
+        if (body) { headers['content-type'] = 'application/json'; headers['content-length'] = body.length; }
+        const req = http.request(base + url, { method, headers }, (res) => {
+            let data = '';
+            res.on('data', c => { data += c; });
+            res.on('end', () => resolve({ status: res.statusCode, body: data ? JSON.parse(data) : null }));
+        });
+        req.on('error', reject);
+        if (body) req.write(body);
+        req.end();
+    });
+}
+
+test('حالة المستخدم', { skip: !hasMongod && 'mongod غير متوفر' }, async () => {
+    mongod = spawn('mongod', ['--dbpath', dbPath, '--port', String(PORT), '--bind_ip', '127.0.0.1', '--quiet'], { stdio: 'ignore' });
+    for (let i = 0; i < 50; i++) {
+        try { await mongoose.connect(`mongodb://127.0.0.1:${PORT}/statustest`, { serverSelectionTimeoutMS: 300 }); break; }
+        catch { await new Promise(r => setTimeout(r, 200)); }
+    }
+    const User = require('../models/User');
+    const mk = (name, extra = {}) => User.collection.insertOne({ name, email: `${name}@t.t`, isActive: true, blockedUsers: [], createdAt: new Date(), ...extra }).then(r => r.insertedId);
+    const me = await mk('me');
+    const other = await mk('other');
+    const blocker = await mk('blocker', { blockedUsers: [] });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/mobile', require('../routes/mobile/userStatus'));
+    app.use('/api/mobile', require('../routes/mobile/users'));
+    server = app.listen(0);
+    base = `http://127.0.0.1:${server.address().port}/api/mobile`;
+
+    // البداية بلا حالة
+    assert.equal((await call('GET', '/status', { user: me })).body.data.status, null);
+
+    // التحقق من المُدخل
+    assert.equal((await call('PUT', '/status', { user: me, json: {} })).status, 400, 'فارغة');
+    assert.equal((await call('PUT', '/status', { user: me, json: { text: 'x'.repeat(61) } })).status, 400, 'أطول من 60');
+    assert.equal((await call('PUT', '/status', { user: me, json: { text: 'hi', duration: 'week' } })).status, 400, 'مدة غير معروفة');
+    assert.equal((await call('PUT', '/status', { user: me, json: { emoji: '😀😀' } })).status, 400, 'إيموجيان');
+    assert.equal((await call('PUT', '/status', { user: me, json: { emoji: 'a' } })).status, 400, 'ليس إيموجي');
+    const blocked = await call('PUT', '/status', { user: me, json: { text: 'ضيفني سناب abc_123' } });
+    assert.equal(blocked.status, 422);
+    assert.equal(blocked.body.code, 'STATUS_TEXT_BLOCKED');
+
+    // 24 ساعة
+    const ok = await call('PUT', '/status', { user: me, json: { text: 'في الدوام', emoji: '👩🏽‍💻' } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.data.status.text, 'في الدوام');
+    const left = new Date(ok.body.data.status.expiresAt) - Date.now();
+    assert.ok(left > 23.9 * 3600e3 && left <= 24 * 3600e3, 'تنتهي بعد 24 ساعة');
+
+    // إيموجي وحده، ودائمة
+    const forever = await call('PUT', '/status', { user: other, json: { emoji: '🇸🇦', duration: 'forever' } });
+    assert.equal(forever.status, 200, JSON.stringify(forever.body));
+    assert.equal(forever.body.data.status.expiresAt, null);
+
+    // الملف
+    const profile = await call('GET', `/users/${me}/profile`, { user: other });
+    assert.equal(profile.status, 200);
+    const userStatus = profile.body.data?.user?.userStatus ?? profile.body.data?.userStatus ?? profile.body.user?.userStatus;
+    assert.equal(userStatus?.text, 'في الدوام', JSON.stringify(Object.keys(profile.body.data || {})));
+
+    // الدفعة
+    let batch = await call('POST', '/statuses', { user: other, json: { userIds: [me, other, blocker, 'bad'] } });
+    assert.equal(batch.status, 200);
+    assert.deepEqual(Object.keys(batch.body.data.statuses).sort(), [String(me), String(other)].sort());
+
+    // من حظرني لا أرى حالته، ومن حظرته لا أراها
+    await User.updateOne({ _id: blocker }, { $set: { userStatus: { text: 'مرحبا', emoji: '', expiresAt: null, updatedAt: new Date() } } });
+    batch = await call('POST', '/statuses', { user: me, json: { userIds: [blocker] } });
+    assert.ok(batch.body.data.statuses[String(blocker)], 'قبل الحظر');
+    await User.updateOne({ _id: blocker }, { $set: { blockedUsers: [me] } });
+    batch = await call('POST', '/statuses', { user: me, json: { userIds: [blocker] } });
+    assert.equal(batch.body.data.statuses[String(blocker)], undefined, 'حظرني');
+
+    // المنتهية لا تظهر
+    await User.updateOne({ _id: me }, { $set: { 'userStatus.expiresAt': new Date(Date.now() - 1000) } });
+    assert.equal((await call('GET', '/status', { user: me })).body.data.status, null);
+    batch = await call('POST', '/statuses', { user: other, json: { userIds: [me] } });
+    assert.deepEqual(batch.body.data.statuses, {});
+
+    // المسح
+    assert.equal((await call('DELETE', '/status', { user: other })).status, 200);
+    assert.equal((await call('GET', '/status', { user: other })).body.data.status, null);
+
+    // 🛡️ المشرف يحذف حالة
+    await call('PUT', '/status', { user: me, json: { text: 'حالة مخالفة' } });
+    const adminMw = require('../middleware/auth');
+    adminMw.adminOnly = (req, res, next) => next();
+    const admin = express();
+    admin.use(express.json());
+    admin.use('/api/users', require('../routes/users'));
+    const adminServer = admin.listen(0);
+    const adminBase = `http://127.0.0.1:${adminServer.address().port}/api/users`;
+    require('../services/pushNotificationService').sendNotificationToUser = async () => ({});
+    const del = (id) => new Promise((resolve) => {
+        const r = http.request(`${adminBase}/${id}/status`, { method: 'DELETE', headers: { 'x-test-user': String(other) } }, (res) => {
+            let d = ''; res.on('data', c => { d += c; }); res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(d) }));
+        });
+        r.end();
+    });
+    assert.equal((await del(me)).status, 200);
+    assert.equal((await call('GET', '/status', { user: me })).body.data.status, null);
+    assert.equal((await del(me)).status, 404, 'لا حالة');
+    adminServer.close();
+});
+
+test.after(async () => {
+    server?.close();
+    await mongoose.disconnect().catch(() => {});
+    if (mongod) { const exited = new Promise(r => mongod.once('exit', r)); mongod.kill(); await exited; }
+    fs.rmSync(dbPath, { recursive: true, force: true });
+});
