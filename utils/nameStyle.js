@@ -8,7 +8,7 @@
 const FREE = 'free', PLUS = 'plus';
 const CATALOG = {
     bg: {
-        rose: FREE, ocean: FREE, mint: FREE,
+        black: FREE, rose: FREE, ocean: FREE, mint: FREE,
         gold: PLUS, sunset: PLUS, aurora: PLUS, neon: PLUS, fire: PLUS,
         royal: PLUS, galaxy: PLUS, rainbow: PLUS, diamond: PLUS
     },

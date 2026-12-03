@@ -119,6 +119,9 @@ test('حالة المستخدم', { skip: !hasMongod && 'mongod غير متوف�
     const gated = await call('PUT', '/name-style', { user: me, json: { style: { bg: 'rose', deco: 'wings' } } });
     assert.equal(gated.status, 403, 'زخرفة هلا+');
     assert.equal(gated.body.code, 'NAME_STYLE_PREMIUM_REQUIRED');
+    const black = await call('PUT', '/name-style', { user: me, json: { style: { bg: 'black', color: 'white' } } });
+    assert.equal(black.status, 200, 'الأسود الأنيق مجاني');
+    assert.deepEqual(black.body.data.style, { bg: 'black', color: 'white' });
     const free = await call('PUT', '/name-style', { user: me, json: { style: { bg: 'rose', shape: 'brush', color: 'white', weight: 'bold', deco: 'heart' } } });
     assert.equal(free.status, 200, 'المجاني');
     await User.updateOne({ _id: other }, { $set: { isPremium: true } });
