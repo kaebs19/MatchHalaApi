@@ -112,6 +112,29 @@ test('حالة المستخدم', { skip: !hasMongod && 'mongod غير متوف�
     assert.equal((await call('DELETE', '/status', { user: other })).status, 200);
     assert.equal((await call('GET', '/status', { user: other })).body.data.status, null);
 
+    // ✨ خلفية الاسم
+    app.use('/api/mobile', require('../routes/mobile/nameStyle'));
+    assert.equal((await call('GET', '/name-style', { user: me })).body.data.style, null);
+    assert.equal((await call('PUT', '/name-style', { user: me, json: { style: 'nope' } })).status, 400, 'غير معروف');
+    const gated = await call('PUT', '/name-style', { user: me, json: { style: 'gold' } });
+    assert.equal(gated.status, 403, 'الذهبي لهلا+');
+    assert.equal(gated.body.code, 'NAME_STYLE_PREMIUM_REQUIRED');
+    assert.equal((await call('PUT', '/name-style', { user: me, json: { style: 'rose' } })).status, 200, 'المجاني');
+    await User.updateOne({ _id: other }, { $set: { isPremium: true } });
+    assert.equal((await call('PUT', '/name-style', { user: other, json: { style: 'gold' } })).status, 200, 'المشترك');
+    const styled = await call('GET', `/users/${other}/profile`, { user: me });
+    assert.equal(styled.body.data?.user?.nameStyle ?? styled.body.data?.nameStyle, 'gold');
+    const viewer = await mk('viewer');
+    batch = await call('POST', '/statuses', { user: viewer, json: { userIds: [me, other] } });
+    assert.deepEqual(batch.body.data.nameStyles, { [String(me)]: 'rose', [String(other)]: 'gold' });
+    // انتهى الاشتراك ← يُخفى (لا يُمسح، فيعود بالتجديد)
+    await User.updateOne({ _id: other }, { $set: { isPremium: false } });
+    batch = await call('POST', '/statuses', { user: viewer, json: { userIds: [other] } });
+    assert.deepEqual(batch.body.data.nameStyles, {});
+    assert.equal((await call('GET', '/name-style', { user: other })).body.data.saved, 'gold');
+    assert.equal((await call('PUT', '/name-style', { user: me, json: { style: null } })).status, 200, 'إزالة');
+    assert.equal((await call('GET', '/name-style', { user: me })).body.data.style, null);
+
     // 🛡️ المشرف يحذف حالة
     await call('PUT', '/status', { user: me, json: { text: 'حالة مخالفة' } });
     const adminMw = require('../middleware/auth');

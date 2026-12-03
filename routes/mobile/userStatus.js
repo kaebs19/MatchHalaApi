@@ -14,6 +14,7 @@ const { checkBannedWords } = require('../bannedWords');
 const { detectExternalPromotion } = require('../../utils/externalPromotionDetector');
 const { isUserFullyBanned } = require('./helpers');
 const { STATUS_TEXT_MAX, STATUS_BATCH_MAX, publicStatus, normalizeInput } = require('../../utils/userStatus');
+const { publicNameStyle } = require('../../utils/nameStyle');
 
 router.get('/status', protect, async (req, res) => {
     const me = await User.findById(req.user._id).select('userStatus').lean();
@@ -50,18 +51,22 @@ router.post('/statuses', protect, async (req, res) => {
         const ids = [...new Set(raw.map(String))]
             .filter(id => mongoose.isValidObjectId(id))
             .slice(0, STATUS_BATCH_MAX);
-        if (!ids.length) return res.json({ success: true, data: { statuses: {} } });
+        if (!ids.length) return res.json({ success: true, data: { statuses: {}, nameStyles: {} } });
 
         const me = String(req.user._id);
         const myBlocked = new Set((req.user.blockedUsers || []).map(String));
         const now = new Date();
+        // الحالة أو خلفية الاسم (nameStyles — النسخ القديمة تتجاهله)
         const users = await User.find({
             _id: { $in: ids },
-            $or: [{ 'userStatus.expiresAt': null }, { 'userStatus.expiresAt': { $gt: now } }],
-            'userStatus.updatedAt': { $exists: true }
-        }).select('userStatus isActive bannedWords suspension blockedUsers selfHidden.active').lean();
+            $or: [
+                { 'userStatus.updatedAt': { $exists: true }, $or: [{ 'userStatus.expiresAt': null }, { 'userStatus.expiresAt': { $gt: now } }] },
+                { nameStyle: { $exists: true } }
+            ]
+        }).select('userStatus nameStyle isPremium isActive bannedWords suspension blockedUsers selfHidden.active').lean();
 
         const statuses = {};
+        const nameStyles = {};
         for (const u of users) {
             const id = String(u._id);
             if (id !== me) {
@@ -70,8 +75,10 @@ router.post('/statuses', protect, async (req, res) => {
             }
             const s = publicStatus(u.userStatus, now.getTime());
             if (s) statuses[id] = s;
+            const style = publicNameStyle(u.nameStyle, u.isPremium);
+            if (style) nameStyles[id] = style;
         }
-        res.json({ success: true, data: { statuses } });
+        res.json({ success: true, data: { statuses, nameStyles } });
     } catch (err) {
         console.error('خطأ في جلب الحالات:', err);
         res.status(500).json({ success: false, message: 'فشل جلب الحالات' });

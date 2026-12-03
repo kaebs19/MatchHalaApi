@@ -136,6 +136,8 @@ const userSchema = new mongoose.Schema({
         }, { _id: false }),
         default: undefined
     },
+    // ✨ خلفية الاسم (utils/nameStyle.js): معرّف تصميم جاهز، تصاميم هلا+ تُخفى عند القراءة لغير المشترك
+    nameStyle: { type: String, maxlength: 24, default: undefined },
     // نوع التسجيل (app, google, apple, facebook)
     authProvider: {
         type: String,

@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const express = require('express');
+const { publicNameStyle } = require('../../utils/nameStyle');
 const router = express.Router();
 const User = require('../../models/User');
 const Message = require('../../models/Message');
@@ -535,7 +536,7 @@ router.get('/users/search', protect, async (req, res) => {
                         name: 1, email: 1, profileImage: 1, birthDate: 1,
                         gender: 1, country: 1, bio: 1, isOnline: 1, lastLogin: 1,
                         isVerified: '$verification.isVerified', isPremium: 1, stealthMode: 1, distance: 1,
-                        showDistance: 1, showAge: 1, showCountry: 1, role: 1
+                        showDistance: 1, showAge: 1, showCountry: 1, role: 1, nameStyle: 1
                     }
                 },
                 { $sort: { isOnline: -1, distance: 1 } },
@@ -557,6 +558,7 @@ router.get('/users/search', protect, async (req, res) => {
                     country: u.showCountry === false ? null : u.country
                 };
                 result.profileImage = getFullUrl(u.profileImage);
+                result.nameStyle = publicNameStyle(u.nameStyle, u.isPremium);
                 delete result.lastLogin;
                 delete result.stealthMode;
                 delete result.showDistance;
@@ -602,7 +604,7 @@ router.get('/users/search', protect, async (req, res) => {
                 : await cachedCount(countKey, countOnce, nameSearch ? 120 : 600);
 
             const findQuery = User.find(filter)
-                .select('name email profileImage birthDate gender country bio isOnline isActive lastLogin verification.isVerified isPremium stealthMode showAge showCountry role')
+                .select('name email profileImage birthDate gender country bio isOnline isActive lastLogin verification.isVerified isPremium stealthMode showAge showCountry role nameStyle')
                 .sort({ isOnline: -1, lastLogin: -1 })
                 .limit(limitNum)
                 .skip(skipNum)
@@ -621,6 +623,7 @@ router.get('/users/search', protect, async (req, res) => {
                 delete userObj.showAge;
                 delete userObj.showCountry;
                 userObj.profileImage = getFullUrl(userObj.profileImage);
+                userObj.nameStyle = publicNameStyle(userObj.nameStyle, userObj.isPremium);
                 userObj.isVerified = userObj.verification?.isVerified || false;
                 delete userObj.verification;
                 userObj.distance = null;
@@ -684,7 +687,7 @@ router.get('/users/:id/profile', protect, async (req, res) => {
         }
 
         const user = await User.findById(id).select(
-            'name profileImage photos birthDate gender country bio interests prompts userStatus isOnline lastLogin isPremium premiumExpiresAt verification vipBadge location blockedUsers isActive selfHidden.active bannedWords suspension hidden createdAt stats showDistance acceptingRequests premiumOnlyRequests privacySettings stealthMode showAge showCountry role'
+            'name profileImage photos birthDate gender country bio interests prompts userStatus nameStyle isOnline lastLogin isPremium premiumExpiresAt verification vipBadge location blockedUsers isActive selfHidden.active bannedWords suspension hidden createdAt stats showDistance acceptingRequests premiumOnlyRequests privacySettings stealthMode showAge showCountry role'
         ).lean();
 
         if (!user) {
@@ -820,6 +823,7 @@ router.get('/users/:id/profile', protect, async (req, res) => {
             prompts: require('../../config/profilePrompts').serializePrompts(user.prompts),
             // 💭 الحالة تحت الاسم — null إن انتهت
             userStatus: require('../../utils/userStatus').publicStatus(user.userStatus),
+            nameStyle: require('../../utils/nameStyle').publicNameStyle(user.nameStyle, user.isPremium),
             isOnline: hidePresence ? false : user.isOnline,
             lastLogin: hidePresence ? null : user.lastLogin,
             isPremium: userIsPremiumValid,
