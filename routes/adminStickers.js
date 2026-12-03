@@ -22,8 +22,9 @@ router.use(protect, adminOnly);
 const MAX_FILES = 50;
 const upload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 2 * 1024 * 1024, files: MAX_FILES },
-    fileFilter: (req, file, cb) => cb(null, ['image/webp', 'image/png'].includes(file.mimetype))
+    // المتحرّك (WebP/GIF) أكبر حجماً — يُعاد ترميزه WebP متحرّكاً ≤512 في saveStickerFile
+    limits: { fileSize: 5 * 1024 * 1024, files: MAX_FILES },
+    fileFilter: (req, file, cb) => cb(null, ['image/webp', 'image/png', 'image/gif'].includes(file.mimetype))
 }).array('images', MAX_FILES);
 
 const validId = (req, res, next) => mongoose.isValidObjectId(req.params.id)

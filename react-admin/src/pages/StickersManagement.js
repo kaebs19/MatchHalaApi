@@ -190,7 +190,7 @@ function StickersManagement() {
                         </label>
                         <button disabled={busy} onClick={() => fileInput.current?.click()}>رفع ملصقات</button>
                         <button className="danger" disabled={busy} onClick={deleteCategory}>حذف الفئة</button>
-                        <input ref={fileInput} type="file" accept="image/webp,image/png" multiple hidden onChange={upload} />
+                        <input ref={fileInput} type="file" accept="image/webp,image/png,image/gif" multiple hidden onChange={upload} />
                     </div>
 
                     <div className="stickers-grid">
