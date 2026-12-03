@@ -1,19 +1,19 @@
 // ✨ خلفية الاسم (utils/nameStyle.js)
-// GET /api/mobile/name-style   ← { style, styles: [{id, premium}] }
-// PUT /api/mobile/name-style   { style: id | null }
+// GET /api/mobile/name-style   ← { style, saved, catalog: {part: {id: 'free'|'plus'}} }
+// PUT /api/mobile/name-style   { style: { bg, shape, color, weight, deco } | null }
 // تظهر للآخرين في: /users/:id/profile، /swipes/cards، /users/search، و`nameStyles` في POST /statuses (القائمة والترويسة)
 
 const express = require('express');
 const router = express.Router();
 const User = require('../../models/User');
 const { protect } = require('../../middleware/auth');
-const { NAME_STYLES, publicNameStyle, validateChoice } = require('../../utils/nameStyle');
+const { CATALOG, publicNameStyle, validateChoice } = require('../../utils/nameStyle');
 
 router.get('/name-style', protect, async (req, res) => {
     const me = await User.findById(req.user._id).select('nameStyle isPremium').lean();
     res.json({
         success: true,
-        data: { style: publicNameStyle(me?.nameStyle, me?.isPremium), saved: me?.nameStyle || null, styles: NAME_STYLES }
+        data: { style: publicNameStyle(me?.nameStyle, me?.isPremium), saved: me?.nameStyle || null, catalog: CATALOG }
     });
 });
 
