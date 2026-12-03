@@ -143,6 +143,8 @@ const userSchema = new mongoose.Schema({
         }, { _id: false }),
         default: undefined
     },
+    // 🖼️ إطار الصورة (utils/avatarFrame.js): معرّف — إطارات هلا+ تُسقط عند القراءة لغير المشترك
+    avatarFrame: { type: String, default: undefined },
     // نوع التسجيل (app, google, apple, facebook)
     authProvider: {
         type: String,

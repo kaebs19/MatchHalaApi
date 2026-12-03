@@ -147,6 +147,28 @@ test('حالة المستخدم', { skip: !hasMongod && 'mongod غير متوف�
     assert.equal((await call('PUT', '/name-style', { user: me, json: { style: null } })).status, 200, 'إزالة');
     assert.equal((await call('GET', '/name-style', { user: me })).body.data.style, null);
 
+    // 🖼️ إطار الصورة
+    app.use('/api/mobile', require('../routes/mobile/avatarFrame'));
+    assert.equal((await call('GET', '/avatar-frame', { user: me })).body.data.frame, null);
+    assert.equal((await call('PUT', '/avatar-frame', { user: me, json: { frame: 'nope' } })).status, 400, 'إطار غير معروف');
+    const fGated = await call('PUT', '/avatar-frame', { user: me, json: { frame: 'crown-gold' } });
+    assert.equal(fGated.status, 403, 'إطار هلا+');
+    assert.equal(fGated.body.code, 'AVATAR_FRAME_PREMIUM_REQUIRED');
+    assert.equal((await call('PUT', '/avatar-frame', { user: me, json: { frame: 'pink-double' } })).status, 200, 'إطار مجاني');
+    await User.updateOne({ _id: other }, { $set: { isPremium: true } });
+    assert.equal((await call('PUT', '/avatar-frame', { user: other, json: { frame: 'wings-royal' } })).status, 200, 'إطار المشترك');
+    const framed = await call('GET', `/users/${other}/profile`, { user: me });
+    assert.equal(framed.body.data?.user?.avatarFrame ?? framed.body.data?.avatarFrame, 'wings-royal');
+    batch = await call('POST', '/statuses', { user: viewer, json: { userIds: [me, other] } });
+    assert.deepEqual(batch.body.data.avatarFrames, { [String(me)]: 'pink-double', [String(other)]: 'wings-royal' });
+    // انتهى الاشتراك ← إطار هلا+ يختفي عند الآخرين ويبقى محفوظاً
+    await User.updateOne({ _id: other }, { $set: { isPremium: false } });
+    batch = await call('POST', '/statuses', { user: viewer, json: { userIds: [other] } });
+    assert.equal(batch.body.data.avatarFrames[String(other)], undefined);
+    assert.equal((await call('GET', '/avatar-frame', { user: other })).body.data.saved, 'wings-royal');
+    assert.equal((await call('PUT', '/avatar-frame', { user: me, json: { frame: null } })).status, 200, 'إزالة الإطار');
+    assert.equal((await call('GET', '/avatar-frame', { user: me })).body.data.frame, null);
+
     // 🛡️ المشرف يحذف حالة
     await call('PUT', '/status', { user: me, json: { text: 'حالة مخالفة' } });
     const adminMw = require('../middleware/auth');

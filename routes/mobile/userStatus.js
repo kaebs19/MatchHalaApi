@@ -15,6 +15,7 @@ const { detectExternalPromotion } = require('../../utils/externalPromotionDetect
 const { isUserFullyBanned } = require('./helpers');
 const { STATUS_TEXT_MAX, STATUS_BATCH_MAX, publicStatus, normalizeInput } = require('../../utils/userStatus');
 const { publicNameStyle } = require('../../utils/nameStyle');
+const { publicAvatarFrame } = require('../../utils/avatarFrame');
 
 router.get('/status', protect, async (req, res) => {
     const me = await User.findById(req.user._id).select('userStatus').lean();
@@ -51,7 +52,7 @@ router.post('/statuses', protect, async (req, res) => {
         const ids = [...new Set(raw.map(String))]
             .filter(id => mongoose.isValidObjectId(id))
             .slice(0, STATUS_BATCH_MAX);
-        if (!ids.length) return res.json({ success: true, data: { statuses: {}, nameStyles: {} } });
+        if (!ids.length) return res.json({ success: true, data: { statuses: {}, nameStyles: {}, avatarFrames: {} } });
 
         const me = String(req.user._id);
         const myBlocked = new Set((req.user.blockedUsers || []).map(String));
@@ -61,12 +62,14 @@ router.post('/statuses', protect, async (req, res) => {
             _id: { $in: ids },
             $or: [
                 { 'userStatus.updatedAt': { $exists: true }, $or: [{ 'userStatus.expiresAt': null }, { 'userStatus.expiresAt': { $gt: now } }] },
-                { nameStyle: { $exists: true } }
+                { nameStyle: { $exists: true } },
+                { avatarFrame: { $exists: true } }
             ]
-        }).select('userStatus nameStyle isPremium isActive bannedWords suspension blockedUsers selfHidden.active').lean();
+        }).select('userStatus nameStyle avatarFrame isPremium isActive bannedWords suspension blockedUsers selfHidden.active').lean();
 
         const statuses = {};
         const nameStyles = {};
+        const avatarFrames = {};
         for (const u of users) {
             const id = String(u._id);
             if (id !== me) {
@@ -77,8 +80,10 @@ router.post('/statuses', protect, async (req, res) => {
             if (s) statuses[id] = s;
             const style = publicNameStyle(u.nameStyle, u.isPremium);
             if (style) nameStyles[id] = style;
+            const frame = publicAvatarFrame(u.avatarFrame, u.isPremium);
+            if (frame) avatarFrames[id] = frame;
         }
-        res.json({ success: true, data: { statuses, nameStyles } });
+        res.json({ success: true, data: { statuses, nameStyles, avatarFrames } });
     } catch (err) {
         console.error('خطأ في جلب الحالات:', err);
         res.status(500).json({ success: false, message: 'فشل جلب الحالات' });

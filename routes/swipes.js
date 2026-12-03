@@ -798,6 +798,7 @@ router.get('/cards', protect, async (req, res) => {
                 // 💬 أسئلة التعارف — البطاقة تعرض أولها بزرّ «ردّ»
                 prompts: serializePrompts(u.prompts),
                 nameStyle: require('../utils/nameStyle').publicNameStyle(u.nameStyle, u.isPremium),
+                avatarFrame: require('../utils/avatarFrame').publicAvatarFrame(u.avatarFrame, u.isPremium),
                 isOnline: hidePresence ? false : u.isOnline,
                 isPremium: u.isPremium,
                 isVerified: u.verification?.isVerified || false,
@@ -827,7 +828,7 @@ router.get('/cards', protect, async (req, res) => {
                 {
                     $project: {
                         name: 1, profileImage: 1, photos: 1, birthDate: 1,
-                        gender: 1, country: 1, bio: 1, prompts: 1, nameStyle: 1, isOnline: 1,
+                        gender: 1, country: 1, bio: 1, prompts: 1, nameStyle: 1, avatarFrame: 1, isOnline: 1,
                         isPremium: 1, distance: 1, lastLogin: 1,
                         createdAt: 1, updatedAt: 1, verification: 1, showDistance: 1,
                         privacySettings: 1, stealthMode: 1, showAge: 1, showCountry: 1,
@@ -854,7 +855,7 @@ router.get('/cards', protect, async (req, res) => {
             //      ثم ترتيب الكل بـ calculateRankScore (النشاط أولاً) كما كان.
             const noGeoLimit = Math.min(300, Math.max(fetchLimit, pageNum * limitNum + limitNum)); // سقف: page/limit بلا حدّ من العميل
             const noLocationUsers = await User.find(noGeoFilter)
-                .select('name profileImage photos birthDate gender country bio prompts nameStyle isOnline isPremium verification.isVerified lastLogin createdAt updatedAt privacySettings stealthMode showAge showCountry newcomer role')
+                .select('name profileImage photos birthDate gender country bio prompts nameStyle avatarFrame isOnline isPremium verification.isVerified lastLogin createdAt updatedAt privacySettings stealthMode showAge showCountry newcomer role')
                 .sort({ lastLogin: -1 })
                 .limit(noGeoLimit)
                 .lean();
@@ -881,7 +882,7 @@ router.get('/cards', protect, async (req, res) => {
         } else {
             // بدون موقع - ترتيب بالنقاط فقط
             const rawUsers = await User.find(filter)
-                .select('name profileImage photos birthDate gender country bio prompts nameStyle isOnline isPremium verification.isVerified lastLogin createdAt updatedAt privacySettings stealthMode showAge showCountry newcomer role')
+                .select('name profileImage photos birthDate gender country bio prompts nameStyle avatarFrame isOnline isPremium verification.isVerified lastLogin createdAt updatedAt privacySettings stealthMode showAge showCountry newcomer role')
                 .limit(fetchLimit);
 
             users = rawUsers.map(u => mapUserToCard(u.toObject(), null));
