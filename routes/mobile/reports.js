@@ -16,6 +16,47 @@ const { getFullUrl, uploadReportScreenshot } = require('./helpers');
 // @route   POST /api/mobile/reports
 // @desc    إنشاء بلاغ جديد (شكل مبسط للتطبيق)
 // @access  Private
+/** موقوف أو محظور أو مخفي (isActive=false يشمل الثلاثة) */
+function isUnavailableTarget(u) {
+    return !u || u.isActive === false || !!u.suspension?.isSuspended;
+}
+
+// ============================================
+// GET /api/v1/mobile/reports/status/:userId
+// هل يمكنني الإبلاغ عن هذا المستخدم؟ — يُسأل قبل عرض أسباب البلاغ
+// state: ok | already_reported (بلاغي قائم) | cooldown (أبلغت خلال 24س) | unavailable (موقوف/محظور)
+// ============================================
+router.get('/reports/status/:userId', protect, async (req, res) => {
+    try {
+        const { userId } = req.params;
+        if (!require('mongoose').isValidObjectId(userId) || userId === String(req.user._id)) {
+            return res.json({ success: true, data: { canReport: false, state: 'unavailable' } });
+        }
+        const target = await User.findById(userId).select('isActive suspension.isSuspended').lean();
+        if (isUnavailableTarget(target)) {
+            return res.json({ success: true, data: { canReport: false, state: 'unavailable' } });
+        }
+        const active = await Report.findOne({
+            reportedBy: req.user._id, reportedUser: userId, status: { $in: ['pending', 'reviewing'] }
+        }).select('createdAt').lean();
+        if (active) {
+            return res.json({ success: true, data: { canReport: false, state: 'already_reported', reportedAt: active.createdAt } });
+        }
+        const recent = await Report.findOne({
+            reportedBy: req.user._id, reportedUser: userId,
+            createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) }
+        }).select('createdAt').lean();
+        if (recent) {
+            return res.json({ success: true, data: { canReport: false, state: 'cooldown', reportedAt: recent.createdAt } });
+        }
+        res.json({ success: true, data: { canReport: true, state: 'ok' } });
+    } catch (error) {
+        console.error('خطأ في حالة البلاغ:', error.message);
+        // عند الفشل لا نمنع البلاغ — الإرسال نفسه يفحص التكرار
+        res.json({ success: true, data: { canReport: true, state: 'ok' } });
+    }
+});
+
 router.post('/reports', protect, uploadReportScreenshot.single('screenshot'), async (req, res) => {
     try {
         const {
@@ -52,6 +93,16 @@ router.post('/reports', protect, uploadReportScreenshot.single('screenshot'), as
             return res.status(404).json({
                 success: false,
                 message: 'المستخدم المبلغ عنه غير موجود'
+            });
+        }
+
+        // ⛔ حساب موقوف/محظور/مخفي — الإجراء اتُّخذ أو لا يراه أحد؛ البلاغ لا يضيف شيئاً
+        if (isUnavailableTarget(targetUser)) {
+            if (req.file) { try { require('fs').unlinkSync(require('path').join(__dirname, '..', '..', 'uploads', 'reports', req.file.filename)); } catch (e) { /* ignore */ } }
+            return res.status(409).json({
+                success: false,
+                message: 'هذا الحساب موقوف حالياً — لا حاجة للإبلاغ عنه',
+                code: 'REPORT_TARGET_UNAVAILABLE'
             });
         }
 
