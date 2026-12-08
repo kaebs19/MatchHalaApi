@@ -102,6 +102,30 @@ test('حالة المستخدم', { skip: !hasMongod && 'mongod غير متوف�
     batch = await call('POST', '/statuses', { user: me, json: { userIds: [blocker] } });
     assert.equal(batch.body.data.statuses[String(blocker)], undefined, 'حظرني');
 
+    // 🟢🟡 الحضور: متصل/بعيد/غير متصل، بلا المخفيين ولا طرفَي الحظر
+    const presenceState = require('../utils/presenceState');
+    await User.updateOne({ _id: other }, { $set: { isOnline: true, lastLogin: new Date() } });
+    await presenceState.setState(other, 'away');
+    batch = await call('POST', '/statuses', { user: me, json: { userIds: [other, blocker, me] } });
+    assert.equal(batch.body.data.presence[String(other)]?.state, 'away', 'بعيد');
+    assert.equal(batch.body.data.presence[String(blocker)], undefined, 'لا حضور لمن حظرني');
+    assert.equal(batch.body.data.presence[String(me)], undefined, 'لا حضور لنفسي');
+    await presenceState.setState(other, 'online');
+    batch = await call('POST', '/statuses', { user: me, json: { userIds: [other] } });
+    assert.equal(batch.body.data.presence[String(other)].state, 'online');
+    await User.updateOne({ _id: other }, { $set: { isOnline: false } });
+    batch = await call('POST', '/statuses', { user: me, json: { userIds: [other] } });
+    assert.equal(batch.body.data.presence[String(other)].state, 'offline', 'isOnline في القاعدة يحكم المدخل العالق');
+    assert.ok(batch.body.data.presence[String(other)].lastSeen);
+    await User.updateOne({ _id: other }, { $set: { isOnline: true, 'privacySettings.showLastSeen': false } });
+    batch = await call('POST', '/statuses', { user: me, json: { userIds: [other] } });
+    assert.equal(batch.body.data.presence[String(other)], undefined, 'أخفى آخر ظهور');
+    await User.updateOne({ _id: other }, { $set: { 'privacySettings.showLastSeen': true, stealthMode: true } });
+    batch = await call('POST', '/statuses', { user: me, json: { userIds: [other] } });
+    assert.equal(batch.body.data.presence[String(other)], undefined, 'التخفي');
+    await User.updateOne({ _id: other }, { $unset: { stealthMode: 1, privacySettings: 1 }, $set: { isOnline: false } });
+    await presenceState.setState(other, 'offline');
+
     // المنتهية لا تظهر
     await User.updateOne({ _id: me }, { $set: { 'userStatus.expiresAt': new Date(Date.now() - 1000) } });
     assert.equal((await call('GET', '/status', { user: me })).body.data.status, null);
@@ -193,6 +217,7 @@ test('حالة المستخدم', { skip: !hasMongod && 'mongod غير متوف�
 
 test.after(async () => {
     server?.close();
+    try { const c = await require('../utils/redisClient').getClient(); await c?.quit(); } catch (_) {}
     await mongoose.disconnect().catch(() => {});
     if (mongod) { const exited = new Promise(r => mongod.once('exit', r)); mongod.kill(); await exited; }
     fs.rmSync(dbPath, { recursive: true, force: true });

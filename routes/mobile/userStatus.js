@@ -2,7 +2,7 @@
 // GET    /api/mobile/status            ← حالتي (null إن لم توجد أو انتهت)
 // PUT    /api/mobile/status            { text, emoji, duration: '24h'|'forever' } — النصّ يمرّ على الفلاتر
 // DELETE /api/mobile/status            ← مسح حالتي
-// POST   /api/mobile/statuses          { userIds } ← { statuses: { id: status } } لقائمة المحادثات وشريط الأصدقاء
+// POST   /api/mobile/statuses          { userIds } ← { statuses: { id: status }, presence: { id: {state, lastSeen} } } لقائمة المحادثات وشريط الأصدقاء
 //   (قائمة المحادثات تُزامَن بالتفاضل بـ updatedAt المحادثة — الحالة فيها كانت ستبقى قديمة، فنداء مستقل)
 
 const express = require('express');
@@ -16,6 +16,7 @@ const { isUserFullyBanned } = require('./helpers');
 const { STATUS_TEXT_MAX, STATUS_BATCH_MAX, publicStatus, normalizeInput } = require('../../utils/userStatus');
 const { publicNameStyle } = require('../../utils/nameStyle');
 const { publicAvatarFrame } = require('../../utils/avatarFrame');
+const { publicPresence, PRESENCE_SELECT } = require('../../utils/presenceState');
 
 router.get('/status', protect, async (req, res) => {
     const me = await User.findById(req.user._id).select('userStatus').lean();
@@ -52,7 +53,7 @@ router.post('/statuses', protect, async (req, res) => {
         const ids = [...new Set(raw.map(String))]
             .filter(id => mongoose.isValidObjectId(id))
             .slice(0, STATUS_BATCH_MAX);
-        if (!ids.length) return res.json({ success: true, data: { statuses: {}, nameStyles: {}, avatarFrames: {} } });
+        if (!ids.length) return res.json({ success: true, data: { statuses: {}, nameStyles: {}, avatarFrames: {}, presence: {} } });
 
         const me = String(req.user._id);
         const myBlocked = new Set((req.user.blockedUsers || []).map(String));
@@ -83,7 +84,16 @@ router.post('/statuses', protect, async (req, res) => {
             const frame = publicAvatarFrame(u.avatarFrame, u.isPremium);
             if (frame) avatarFrames[id] = frame;
         }
-        res.json({ success: true, data: { statuses, nameStyles, avatarFrames } });
+        // 🟢🟡 متصل/بعيد/غير متصل — هنا لأن قائمة المحادثات تُزامَن بالتفاضل فلا يتحدّث حضورها (النسخ القديمة تتجاهله)
+        const presenceUsers = await User.find({ _id: { $in: ids.filter(id => id !== me) } })
+            .select(`${PRESENCE_SELECT} isActive bannedWords suspension blockedUsers`).lean();
+        const visible = presenceUsers.filter(u => {
+            const id = String(u._id);
+            if (u.isActive === false || isUserFullyBanned(u) || myBlocked.has(id)) return false;
+            return !(u.blockedUsers || []).some(b => String(b) === me);
+        });
+        const presence = await publicPresence(visible);
+        res.json({ success: true, data: { statuses, nameStyles, avatarFrames, presence } });
     } catch (err) {
         console.error('خطأ في جلب الحالات:', err);
         res.status(500).json({ success: false, message: 'فشل جلب الحالات' });

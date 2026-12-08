@@ -1,0 +1,75 @@
+// MatchHala — حالة الحضور بثلاث درجات: متصل / بعيد / غير متصل (طلب المالك ٩ ديسمبر)
+//
+//   online  = سوكت التطبيق في الواجهة (غرفة fg:<id>، utils/socketPresence)
+//   away    = سوكت متصل والتطبيق في الخلفية (app:state {active:false})
+//   offline = لا سوكت — والتطبيق يعرض «بعيد» لمن ظهر خلال ساعة، ثم «آخر ظهور»
+//
+// الحالة الحيّة في Redis (hash واحد مشترك بين نسخ PM2)، لأن الفحص بـ fetchSockets لكل مستخدم
+// في قائمة من 200 محادثة مكلف. المدخل يُمسح عند الانقطاع النهائي، والقراءة تشترط isOnline
+// في القاعدة أيضاً — فمدخل عالق بعد سقوط نسخة لا يُظهر أحداً «متصلاً» إلى الأبد.
+//
+// ⚠️ الخصوصية: من يخفي حضوره (stealthMode / showLastSeen=false) لا يُبثّ له شيء ولا يُعاد حضوره.
+
+const KEY = 'presence:state';
+const STALE_MS = 6 * 60 * 60 * 1000; // مدخل أقدم من هذا يُتجاهل (احتياط)
+
+function hidesPresence(u) {
+    return !!u && (u.stealthMode === true || u.privacySettings?.showLastSeen === false);
+}
+
+async function redis() {
+    try { return await require('./redisClient').getClient(); } catch (_) { return null; }
+}
+
+async function setState(userId, state) {
+    const c = await redis();
+    if (!c) return;
+    try {
+        if (state === 'offline') await c.hDel(KEY, String(userId));
+        else await c.hSet(KEY, String(userId), `${state}:${Date.now()}`);
+    } catch (e) {
+        console.error('presenceState.set:', e.message);
+    }
+}
+
+/** @returns {Promise<Map<string,'online'|'away'>>} */
+async function getStates(ids) {
+    const out = new Map();
+    if (!ids.length) return out;
+    const c = await redis();
+    if (!c) return out;
+    try {
+        const vals = await c.hmGet(KEY, ids.map(String));
+        const now = Date.now();
+        ids.forEach((id, i) => {
+            const v = vals[i];
+            if (!v) return;
+            const [state, at] = v.split(':');
+            if (now - Number(at) > STALE_MS) return;
+            if (state === 'online' || state === 'away') out.set(String(id), state);
+        });
+    } catch (e) {
+        console.error('presenceState.get:', e.message);
+    }
+    return out;
+}
+
+/**
+ * الحضور العام لقائمة مستخدمين كما يراه `viewer` — بلا المخفيين ولا طرفَي الحظر.
+ * @param {Array} users وثائق lean فيها _id isOnline lastLogin stealthMode privacySettings.showLastSeen
+ * @returns {Promise<Object>} { <id>: { state: 'online'|'away'|'offline', lastSeen: ISO|null } }
+ */
+async function publicPresence(users) {
+    const visible = users.filter(u => !hidesPresence(u));
+    const live = await getStates(visible.filter(u => u.isOnline).map(u => String(u._id)));
+    const result = {};
+    for (const u of visible) {
+        const id = String(u._id);
+        // isOnline في القاعدة بلا مدخل في Redis (نسخة قديمة/Redis غائب) = متصل كالسابق
+        const state = u.isOnline ? (live.get(id) || 'online') : 'offline';
+        result[id] = { state, lastSeen: u.lastLogin ? new Date(u.lastLogin).toISOString() : null };
+    }
+    return result;
+}
+
+module.exports = { hidesPresence, setState, getStates, publicPresence, PRESENCE_SELECT: 'isOnline lastLogin stealthMode privacySettings.showLastSeen' };

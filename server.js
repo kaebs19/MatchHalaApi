@@ -654,6 +654,25 @@ async function notifyFriendsUserOnline(userId) {
     }
 }
 
+// ══════════════════════════════════════════
+// 🟢🟡 حالة الحضور: متصل (التطبيق أمامه) / بعيد (في الخلفية) — يُبثّ عند التغيّر فقط
+// ══════════════════════════════════════════
+// النسخ القديمة تستمع لـ user:online/user:offline وحدها — لا تتأثر.
+const presenceState = require('./utils/presenceState');
+
+async function publishPresence(socket, state) {
+    try {
+        const id = socket.userId;
+        const current = (await presenceState.getStates([id])).get(String(id));
+        if (current === state) return;
+        await presenceState.setState(id, state);
+        if (socket.data.hidesPresence) return;
+        notifyConversationPartners(id, 'user:presence', { userId: String(id), state });
+    } catch (e) {
+        console.error('publishPresence:', e.message);
+    }
+}
+
 // Socket.IO Connection Handler
 io.on('connection', async (socket) => {
     if (process.env.NODE_ENV !== 'production') console.log(`👤 متصل: ${socket.user.name}`);
@@ -673,14 +692,16 @@ io.on('connection', async (socket) => {
     }
 
     // تحديث حالة المستخدم: متصل
-    await User.findByIdAndUpdate(socket.userId, {
+    const presencePrivacy = await User.findByIdAndUpdate(socket.userId, {
         isOnline: true,
         lastLogin: new Date()
-    });
+    }).select('stealthMode privacySettings.showLastSeen').lean();
+    // 🕶️ من يخفي حضوره لا يُبثّ له «متصل/بعيد/غير متصل» (كان user:online يُبثّ للجميع رغم الإخفاء)
+    socket.data.hidesPresence = presenceState.hidesPresence(presencePrivacy);
 
     // ✅ إبلاغ شركاء المحادثات فقط (بدل broadcast للجميع)
     // إن كان مجرّد إعادة اتصال خلال فترة السماح، فهو أصلاً «متصل» عندهم — لا داعي للإبلاغ
-    if (!wasReconnecting) {
+    if (!wasReconnecting && !socket.data.hidesPresence) {
         notifyConversationPartners(socket.userId, 'user:online', { userId: socket.userId });
         // 👥 إشعار الأصدقاء المتصلين "صديقك متصل الآن" (rate-limited، fire-and-forget)
         notifyFriendsUserOnline(socket.userId);
@@ -697,10 +718,19 @@ io.on('connection', async (socket) => {
     // ⚠️ بالـ UA وحده: مكتبة WebSocket في iOS (Starscream) ترسل Origin أيضاً — كان يُصنَّف التطبيق متصفحاً
     const isBrowser = ua.startsWith('Mozilla/');
     if (!isBrowser) socket.join(`fg:${socket.userId}`);
-    socket.on('app:state', (payload) => {
+    // 🟢🟡 متصل/بعيد: الاتصال الجديد في الواجهة ← «متصل» (utils/presenceState)
+    publishPresence(socket, 'online');
+    socket.on('app:state', async (payload) => {
         if (isBrowser) return;
         const active = !(payload && payload.active === false);
         if (active) socket.join(`fg:${socket.userId}`); else socket.leave(`fg:${socket.userId}`);
+        if (active) return publishPresence(socket, 'online');
+        // «بعيد» فقط إن لم يبقَ له تطبيق في الواجهة على جهاز آخر
+        try {
+            const { isUserSocketConnected } = require('./utils/socketPresence');
+            if (await isUserSocketConnected(socket.userId)) return;
+        } catch (_) { /* نكمل: بعيد */ }
+        publishPresence(socket, 'away');
     });
 
     // 📬 الرسائل التي وصلت وهو خارج التطبيق → «مُسلَّمة» الآن (بدون تعطيل الاتصال)
@@ -917,7 +947,13 @@ io.on('connection', async (socket) => {
                     isOnline: false,
                     lastLogin: new Date()
                 });
-                notifyConversationPartners(socket.userId, 'user:offline', { userId: socket.userId });
+                await presenceState.setState(socket.userId, 'offline');
+                if (!socket.data.hidesPresence) {
+                    notifyConversationPartners(socket.userId, 'user:offline', { userId: socket.userId });
+                    notifyConversationPartners(socket.userId, 'user:presence', {
+                        userId: socket.userId, state: 'offline', lastSeen: new Date().toISOString()
+                    });
+                }
             } catch (e) {
                 console.error('خطأ في فحص الحضور:', e.message);
             }
