@@ -1,0 +1,53 @@
+.support-inbox { display: grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 16px; min-height: 70vh; }
+.support-inbox .si-list, .support-inbox .si-thread {
+    background: var(--bg-card, var(--bg-secondary)); border: 1px solid var(--border-color); border-radius: 14px; overflow: hidden;
+}
+.support-inbox .si-list { display: flex; flex-direction: column; }
+.support-inbox .si-filters { display: flex; gap: 6px; padding: 10px; border-bottom: 1px solid var(--border-color); }
+.support-inbox .si-filters button {
+    flex: 1; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--border-color);
+    background: transparent; color: inherit; cursor: pointer; font: inherit;
+}
+.support-inbox .si-filters button.active { background: var(--primary-color, #7c3aed); color: #fff; border-color: transparent; }
+.support-inbox .si-row {
+    display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--border-color);
+    background: transparent; color: inherit; text-align: start; cursor: pointer; font: inherit; width: 100%;
+}
+.support-inbox .si-row.open { background: var(--bg-hover, rgba(124, 58, 237, 0.08)); }
+.support-inbox .si-row img, .support-inbox .si-thread-head img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.support-inbox .si-row-body { flex: 1; min-width: 0; }
+.support-inbox .si-row-top { display: flex; justify-content: space-between; gap: 8px; }
+.support-inbox .si-row-top .si-muted { font-size: 11px; white-space: nowrap; }
+.support-inbox .si-row-preview { font-size: 13px; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.support-inbox .si-badge {
+    min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #ef4444; color: #fff;
+    font-size: 12px; display: inline-flex; align-items: center; justify-content: center;
+}
+.support-inbox .si-muted { color: var(--text-secondary, #888); font-size: 13px; padding: 4px 0; }
+.support-inbox .si-list > .si-muted { padding: 16px; }
+.support-inbox .si-center { text-align: center; padding-top: 30vh; }
+.support-inbox .si-thread { display: flex; flex-direction: column; min-width: 0; }
+.support-inbox .si-thread-head { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--border-color); }
+.support-inbox .si-thread-head > div { flex: 1; min-width: 0; }
+.support-inbox .si-link { background: none; border: 0; color: var(--primary-color, #7c3aed); cursor: pointer; font: inherit; }
+.support-inbox .si-messages { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 8px; max-height: 62vh; }
+.support-inbox .si-msg { max-width: 75%; padding: 8px 12px; border-radius: 14px; white-space: pre-wrap; word-break: break-word; }
+.support-inbox .si-msg.team { align-self: flex-start; background: var(--primary-color, #7c3aed); color: #fff; }
+.support-inbox .si-msg.team.auto { background: var(--bg-secondary, #f3f4f6); color: inherit; border: 1px dashed var(--border-color); }
+.support-inbox .si-msg.user { align-self: flex-end; background: var(--bg-secondary, #f3f4f6); color: inherit; border: 1px solid var(--border-color); }
+.support-inbox .si-msg-kind { font-size: 11px; font-weight: 700; opacity: 0.8; margin-bottom: 4px; }
+.support-inbox .si-msg-time { font-size: 10px; opacity: 0.6; margin-top: 4px; }
+.support-inbox .si-seen { align-self: flex-start; font-size: 11px; }
+.support-inbox .si-compose { display: flex; gap: 8px; padding: 10px; border-top: 1px solid var(--border-color); }
+.support-inbox .si-compose textarea {
+    flex: 1; resize: vertical; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border-color);
+    background: var(--bg-primary, transparent); color: inherit; font: inherit;
+}
+.support-inbox .si-compose button {
+    padding: 0 18px; border-radius: 10px; border: 0; background: var(--primary-color, #7c3aed); color: #fff; cursor: pointer; font: inherit;
+}
+.support-inbox .si-compose button:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 800px) {
+    .support-inbox { grid-template-columns: 1fr; }
+    .support-inbox .si-msg { max-width: 90%; }
+}

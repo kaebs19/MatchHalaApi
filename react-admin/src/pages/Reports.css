@@ -1344,3 +1344,11 @@
 @media (min-width: 900px) {
     .report-screenshot-inline { flex-direction: row; align-items: flex-start; }
 }
+
+/* 💬 ردّ للمُبلِّغ في نافذة الإجراء */
+.report-reply-box { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
+.report-reply-box label { font-weight: 600; font-size: 13px; color: var(--text-secondary, #666); }
+.report-reply-box textarea {
+    width: 100%; box-sizing: border-box; resize: vertical; padding: 10px; border-radius: 10px;
+    border: 1px solid var(--border-color, #ddd); background: var(--bg-secondary, transparent); color: inherit; font: inherit;
+}

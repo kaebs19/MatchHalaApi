@@ -291,8 +291,9 @@ export const unhideUser = async (userId) => {
 };
 
 // اتخاذ إجراء على البلاغ
-export const takeReportAction = async (reportId, action, reviewNotes = '') => {
-    const response = await api.put(`/reports/${reportId}/action`, { action, reviewNotes });
+export const takeReportAction = async (reportId, action, reviewNotes = '', replyText = '') => {
+    // replyText: ردّ اختياري يصل المُبلِّغ في محادثة «فريق هلا» بعد رسالة النتيجة العامة
+    const response = await api.put(`/reports/${reportId}/action`, { action, reviewNotes, replyText });
     return response.data;
 };
 
@@ -927,6 +928,23 @@ export const releaseStoryAdmin = async (storyId) => {
 
 export const liftStoryBan = async (userId) => {
     const response = await api.delete(`/admin/stories/ban/${userId}`);
+    return response.data;
+};
+
+// ═══ 💬 محادثات «فريق هلا» (ردود البلاغات) ═══
+export const getSupportThreads = async (params = {}) => {
+    const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v != null)).toString();
+    const response = await api.get(`/admin/support${query ? `?${query}` : ''}`);
+    return response.data;
+};
+
+export const getSupportThread = async (userId) => {
+    const response = await api.get(`/admin/support/${userId}`);
+    return response.data;
+};
+
+export const sendSupportReply = async (userId, text) => {
+    const response = await api.post(`/admin/support/${userId}/messages`, { text });
     return response.data;
 };
 

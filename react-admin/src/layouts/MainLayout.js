@@ -16,6 +16,7 @@ const GamesManagement = lazy(() => import('../pages/GamesManagement'));
 const Ludo = lazy(() => import('../pages/Ludo'));
 const StickersManagement = lazy(() => import('../pages/StickersManagement'));
 const RemovalRequests = lazy(() => import('../pages/RemovalRequests'));
+const SupportInbox = lazy(() => import('../pages/SupportInbox'));
 const BlockedImages = lazy(() => import('../pages/BlockedImages'));
 const AllStories = lazy(() => import('../pages/AllStories'));
 const Profile = lazy(() => import('../pages/Profile'));
@@ -31,7 +32,7 @@ const MaintenancePage = lazy(() => import('../pages/MaintenancePage'));
 const SensitiveContent = lazy(() => import('../pages/SensitiveContent'));
 const AuditLog = lazy(() => import('../pages/AuditLog'));
 
-import { getReportsStats, getAppealsStats, searchUsers, getNewcomersStats, getRemovalRequestsStats, getBlockedImagesStats, getStoriesAdminStats } from '../services/api';
+import { getReportsStats, getAppealsStats, searchUsers, getNewcomersStats, getRemovalRequestsStats, getSupportThreads, getBlockedImagesStats, getStoriesAdminStats } from '../services/api';
 import { useToast } from '../components/Toast';
 import socketService from '../services/socket';
 import config, { getImageUrl, getDefaultAvatar } from '../config';
@@ -52,6 +53,7 @@ function MainLayout({ onLogout, user: initialUser }) {
     const [appealsStats, setAppealsStats] = useState({ pending: 0, underReview: 0, awaitingReply: 0, total: 0 });
     const [newcomersCount, setNewcomersCount] = useState(0);
     const [removalCount, setRemovalCount] = useState(0);
+    const [supportCount, setSupportCount] = useState(0); // 💬 محادثات «فريق هلا» بانتظار ردّ
     const [blockedImagesCount, setBlockedImagesCount] = useState(0);
     const [heldStoriesCount, setHeldStoriesCount] = useState(0);
     const [user, setUser] = useState(initialUser);
@@ -166,6 +168,7 @@ function MainLayout({ onLogout, user: initialUser }) {
             fetchAppealsCount();
             fetchNewcomersCount();
             fetchRemovalCount();
+            fetchSupportCount();
             fetchBlockedImagesCount();
             fetchHeldStoriesCount();
             // لا فائدة من استطلاع أربعة مسارات كل دقيقة والتبويب مخفي —
@@ -175,6 +178,7 @@ function MainLayout({ onLogout, user: initialUser }) {
                 fetchAppealsCount();
                     fetchNewcomersCount();
                 fetchRemovalCount();
+                fetchSupportCount();
                 fetchBlockedImagesCount();
                 fetchHeldStoriesCount();
             };
@@ -263,8 +267,12 @@ function MainLayout({ onLogout, user: initialUser }) {
 
         socketService.onNewAppeal(handleNewAppeal);
         socketService.onAppealUserReply(handleAppealReply);
+        // 💬 ردّ مستخدم في «فريق هلا» ← الشارة فوراً
+        const handleSupportMessage = () => fetchSupportCount();
+        socketService.socket?.on('support:user-message', handleSupportMessage);
 
         return () => {
+            socketService.socket?.off('support:user-message', handleSupportMessage);
             socketService.offNewAppeal(handleNewAppeal);
             socketService.offAppealUserReply(handleAppealReply);
             if (audioCtx && audioCtx.state !== 'closed') audioCtx.close().catch(() => {});
@@ -435,6 +443,16 @@ function MainLayout({ onLogout, user: initialUser }) {
         }
     };
 
+    // 💬 محادثات «فريق هلا» فيها رسالة من المستخدم لم يفتحها مشرف
+    const fetchSupportCount = async () => {
+        try {
+            const response = await getSupportThreads({ filter: 'unread' });
+            if (response.success) setSupportCount(response.data.unreadThreads || 0);
+        } catch (error) {
+            console.error('خطأ في جلب عدد محادثات فريق هلا:', error);
+        }
+    };
+
     // 📸 قصص محجوبة بالبلاغات تنتظر المراجعة
     const fetchHeldStoriesCount = async () => {
         try {
@@ -532,6 +550,8 @@ function MainLayout({ onLogout, user: initialUser }) {
                 return <AllStories onViewUserDetail={handleViewUserDetail} onCountChange={fetchHeldStoriesCount} />;
             case 'blocked-images':
                 return <BlockedImages onViewUserDetail={handleViewUserDetail} onCountChange={fetchBlockedImagesCount} />;
+            case 'support':
+                return <SupportInbox onViewUserDetail={handleViewUserDetail} onCountChange={fetchSupportCount} />;
             case 'removal-requests':
                 return <RemovalRequests onViewUserDetail={handleViewUserDetail} onCountChange={fetchRemovalCount} />;
             case 'maintenance':
@@ -564,6 +584,7 @@ function MainLayout({ onLogout, user: initialUser }) {
                     appeals: appealsStats.total + appealsStats.awaitingReply,
                     newcomers: newcomersCount,
                     'removal-requests': removalCount,
+                    support: supportCount,
                     'blocked-images': blockedImagesCount,
                     'all-stories': heldStoriesCount
                 }}

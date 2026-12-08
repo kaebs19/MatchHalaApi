@@ -40,6 +40,7 @@ function Reports({ onViewUserDetail, onViewConversation }) {
     const [totalPages, setTotalPages] = useState(1);
     const [selectedReport, setSelectedReport] = useState(null);
     const [showActionModal, setShowActionModal] = useState(false);
+    const [replyText, setReplyText] = useState(''); // 💬 ردّ اختياري للمُبلِّغ في «فريق هلا»
     const [deleteConfirm, setDeleteConfirm] = useState({ show: false, reportId: null });
     const { showToast } = useToast();
 
@@ -145,9 +146,10 @@ function Reports({ onViewUserDetail, onViewConversation }) {
         if (!selectedReport) return;
 
         try {
-            const response = await takeReportAction(selectedReport._id, action);
+            const response = await takeReportAction(selectedReport._id, action, '', replyText.trim());
             if (response.success) {
-                showToast('تم تنفيذ الإجراء بنجاح', 'success');
+                showToast(replyText.trim() ? 'تم تنفيذ الإجراء وإرسال الردّ للمُبلِّغ' : 'تم تنفيذ الإجراء بنجاح', 'success');
+                setReplyText('');
                 setShowActionModal(false);
                 setSelectedReport(null);
                 fetchReports();
@@ -665,6 +667,7 @@ function Reports({ onViewUserDetail, onViewConversation }) {
                                         <button
                                             onClick={() => {
                                                 setSelectedReport(report);
+                                                setReplyText('');
                                                 setShowActionModal(true);
                                             }}
                                             className="action-btn"
@@ -834,6 +837,19 @@ function Reports({ onViewUserDetail, onViewConversation }) {
                                     </a>
                                 </div>
                             )}
+                        </div>
+
+                        {/* 💬 ردّ اختياري للمُبلِّغ — يصله في «فريق هلا» بعد رسالة النتيجة (العامة دائماً) */}
+                        <div className="report-reply-box">
+                            <label htmlFor="report-reply">ردّ للمُبلِّغ (اختياري)</label>
+                            <textarea
+                                id="report-reply"
+                                value={replyText}
+                                maxLength={2000}
+                                rows={2}
+                                placeholder="يصله في محادثة «فريق هلا» مع النتيجة. لا تذكر نوع العقوبة."
+                                onChange={(e) => setReplyText(e.target.value)}
+                            />
                         </div>
 
                         {/* Action Grid */}
