@@ -16,7 +16,10 @@ const KIND = {
     resolved: '✅ اتُّخذ إجراء',
     reviewed: '☑️ رُوجع',
     no_violation: '➖ لا مخالفة',
-    cancelled: '✖️ أُلغي'
+    cancelled: '✖️ أُلغي',
+    penalty: '⚖️ عقوبة',
+    message_removed: '🗑️ حذف رسالة',
+    conversation_locked: '🔒 قفل محادثة'
 };
 
 function avatarOf(user) {
@@ -138,6 +141,7 @@ function SupportInbox({ onViewUserDetail, onCountChange }) {
                                             {KIND[m.kind] || m.kind}
                                             {m.categoryLabel && ` · ${m.categoryLabel}`}
                                             {m.reportedName && ` · عن «${m.reportedName}»`}
+                                            {m.penalty && ` · المستوى ${m.penalty.level}`}
                                         </div>
                                     )}
                                     <div className="si-msg-text">{m.text}</div>

@@ -4,6 +4,7 @@
 //   - رسائل تلقائية عن البلاغات: «استلمنا بلاغك» عند الإنشاء، والنتيجة عند الحلّ/الرفض/الإلغاء
 //   - ردود نصّية من المشرف (اللوحة) — اختيارية
 //   - ردود المستخدم (يستطيع الردّ) — تظهر في اللوحة «💬 فريق هلا»
+//   - للمخالف: تحذيراته وتقييداته (kind: penalty) وحذف رسالته/قفل محادثته (message_removed، conversation_locked)
 // ⚠️ ليست Conversation: لا حساب «فريق هلا» وهمي يظهر في الاكتشاف أو يخضع لحدود الطلبات والحظر.
 //    النتيجة عامة («اتخذنا إجراءً») بلا تفاصيل العقوبة — خصوصية الطرف الآخر.
 
@@ -21,6 +22,12 @@ const supportMessageSchema = new mongoose.Schema({
         reportedName: String
     },
     admin: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    // ⚖️ للمخالف (kind: penalty): مستوى التصعيد ونوعه وموعد انتهائه — زرّ «اعتراض» في التطبيق
+    penalty: {
+        level: Number,
+        action: String,          // warn | restrict | suspend | ban
+        until: Date
+    },
     createdAt: { type: Date, default: Date.now }
 }, { _id: true });
 

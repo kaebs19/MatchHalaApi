@@ -59,6 +59,11 @@ function publicMessage(m) {
         category: m.reportInfo?.category || null,
         categoryLabel: m.reportInfo?.category ? (CATEGORY_AR[m.reportInfo.category] || null) : null,
         reportedName: m.reportInfo?.reportedName || null,
+        penalty: m.penalty?.action ? {
+            level: m.penalty.level ?? null,
+            action: m.penalty.action,
+            until: m.penalty.until || null
+        } : null,
         createdAt: m.createdAt
     };
 }
@@ -141,6 +146,51 @@ async function postTeamText(userId, text, { adminId = null, reportId = null } = 
     return saved;
 }
 
+/**
+ * ⚖️ عقوبة من نظام التصعيد (middleware/escalation.js) — للمخالف نفسه.
+ * بلا push (التصعيد يرسل إشعاره). عدة مستويات خلال دقيقة (الحظر النهائي يصعّد حتى 7 في حلقة)
+ * تُدمج في رسالة واحدة تُحدَّث بآخر مستوى — لا سبع رسائل.
+ */
+const PENALTY_MERGE_MS = 60 * 1000;
+async function postPenalty(userId, { level, action, until = null, title, body, reason }) {
+    try {
+        const text = [title, body, reason ? `السبب: ${reason}` : null].filter(Boolean).join('\n')
+            .slice(0, TEAM_TEXT_MAX);
+        const penalty = { level, action, until };
+        const t = await SupportThread.findOne({ user: userId }, { messages: { $slice: -1 }, unreadForUser: 1 }).lean();
+        const last = t?.messages?.[0];
+        if (last && last.kind === 'penalty' && Date.now() - new Date(last.createdAt).getTime() < PENALTY_MERGE_MS) {
+            const updated = await SupportThread.findOneAndUpdate(
+                { user: userId, 'messages._id': last._id },
+                { $set: { 'messages.$.text': text, 'messages.$.penalty': penalty } },
+                { new: true, projection: { messages: { $elemMatch: { _id: last._id } }, unreadForUser: 1 } }
+            );
+            const saved = updated?.messages?.[0];
+            if (saved) emitToUser(String(userId), 'support:message', { message: publicMessage(saved), unread: updated.unreadForUser });
+            return saved;
+        }
+        return await pushMessage(userId, { from: 'team', kind: 'penalty', text, penalty, createdAt: new Date() });
+    } catch (e) {
+        console.error('supportThread.postPenalty:', e.message);
+    }
+}
+
+/** إشعار للمخالف بلا تصعيد: حذف رسالته (message_removed) أو قفل محادثة (conversation_locked) */
+async function postNotice(userId, kind, text, { push = false } = {}) {
+    try {
+        const saved = await pushMessage(userId, { from: 'team', kind, text, createdAt: new Date() });
+        if (push) {
+            const pushSvc = require('../services/pushNotificationService');
+            await pushSvc.sendNotificationToUser(String(userId), {
+                title: 'فريق هلا', body: text.length > 120 ? text.slice(0, 117) + '…' : text
+            }, { type: 'support_message' }, false);
+        }
+        return saved;
+    } catch (e) {
+        console.error('supportThread.postNotice:', e.message);
+    }
+}
+
 async function postUserText(userId, text) {
     const clean = String(text || '').trim().slice(0, USER_TEXT_MAX);
     if (!clean) return null;
@@ -154,6 +204,6 @@ async function summaryFor(userId) {
 }
 
 module.exports = {
-    postReportUpdate, postTeamText, postUserText, summaryFor, publicMessage, autoText,
+    postReportUpdate, postTeamText, postUserText, postPenalty, postNotice, summaryFor, publicMessage, autoText,
     USER_TEXT_MAX, TEAM_TEXT_MAX, CATEGORY_AR, isValidId: (id) => mongoose.isValidObjectId(id)
 };

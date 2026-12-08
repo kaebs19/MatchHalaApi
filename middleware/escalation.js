@@ -141,6 +141,17 @@ async function escalateUser(userId, reason = 'مخالفة سياسة الاست
         console.error('Push notification error:', e.message);
     }
 
+    // ── 💬 في محادثة «فريق هلا» للمخالف (سجلّ يرجع إليه + زرّ اعتراض) ──
+    try {
+        const until = levelConfig.hours ? new Date(Date.now() + levelConfig.hours * 3600 * 1000) : null;
+        await require('../utils/supportThread').postPenalty(userId, {
+            level: newLevel, action: levelConfig.type, until,
+            title: levelConfig.pushTitle, body: levelConfig.pushBody, reason
+        });
+    } catch (e) {
+        console.error('Support thread (escalation) error:', e.message);
+    }
+
     // ── تسجيل Violation (سجل موحّد للأدمن) ──
     try {
         const Violation = require('../models/Violation');

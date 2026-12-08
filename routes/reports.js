@@ -650,6 +650,8 @@ router.put('/:id/action', protect, adminOnly, async (req, res) => {
                                 body: 'تم حذف رسالة مخالفة لسياسة الاستخدام.'
                             }, { type: 'message_deleted' });
                         } catch(e) {}
+                        require('../utils/supportThread').postNotice(targetId,
+                            'message_removed', 'حذفنا رسالة لك بعد مراجعة بلاغ لأنها تخالف إرشادات المجتمع. تكرار المخالفة قد يؤدي إلى تقييد الحساب.');
                     }
                 }
                 break;
@@ -682,6 +684,12 @@ router.put('/:id/action', protect, adminOnly, async (req, res) => {
                         isLocked: true,
                         'settings.allowMembersToSend': false
                     });
+                    // كان القفل صامتاً — الآن يُبلَّغ صاحب المخالفة (بلا اسم المُبلِّغ)
+                    if (report.reportedUser) {
+                        require('../utils/supportThread').postNotice(report.reportedUser._id || report.reportedUser,
+                            'conversation_locked', 'أُغلقت إحدى محادثاتك بعد مراجعة بلاغ لمخالفتها إرشادات المجتمع، فلم يعد بالإمكان الإرسال فيها.',
+                            { push: true });
+                    }
                 }
                 break;
 

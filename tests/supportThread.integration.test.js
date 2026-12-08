@@ -123,6 +123,33 @@ test('محادثة فريق هلا', { skip: !hasMongod && 'mongod غير متو
     assert.equal(thread.messages.at(-1).text, 'على الرحب');
     assert.equal(thread.unread, 1);
     assert.equal(pushed.length, 2);
+
+    // ⚖️ المخالف: التصعيد يكتب في محادثته، وعدة مستويات خلال دقيقة = رسالة واحدة بآخر مستوى
+    const { escalateUser } = require('../middleware/escalation');
+    await escalateUser(String(bad), 'رسائل مسيئة', 'admin');
+    let badThread = (await call('GET', '/mobile/support', { user: bad })).body.data;
+    assert.equal(badThread.messages.length, 1);
+    assert.equal(badThread.messages[0].kind, 'penalty');
+    assert.equal(badThread.messages[0].penalty.action, 'warn');
+    assert.equal(badThread.messages[0].penalty.level, 1);
+    assert.match(badThread.messages[0].text, /السبب: رسائل مسيئة/);
+    assert.doesNotMatch(badThread.messages[0].text, /reporter/);
+    await escalateUser(String(bad), 'رسائل مسيئة', 'admin');
+    await escalateUser(String(bad), 'رسائل مسيئة', 'admin');
+    badThread = (await call('GET', '/mobile/support', { user: bad })).body.data;
+    assert.equal(badThread.messages.length, 1, 'مدموجة');
+    assert.equal(badThread.messages[0].penalty.action, 'restrict');
+    assert.equal(badThread.messages[0].penalty.level, 3);
+    assert.ok(badThread.messages[0].penalty.until, 'موعد الانتهاء');
+
+    // حذف رسالة / قفل محادثة
+    await support.postNotice(bad, 'message_removed', 'حذفنا رسالة لك');
+    await support.postNotice(bad, 'conversation_locked', 'أُغلقت محادثة', { push: true });
+    badThread = (await call('GET', '/mobile/support', { user: bad })).body.data;
+    assert.deepEqual(badThread.messages.map(m => m.kind), ['penalty', 'message_removed', 'conversation_locked']);
+    assert.equal(badThread.messages[1].penalty, null);
+    // ويستطيع الردّ
+    assert.equal((await call('POST', '/mobile/support/messages', { user: bad, json: { text: 'لم أقصد' } })).status, 201);
 });
 
 test.after(async () => {
