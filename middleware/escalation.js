@@ -27,8 +27,27 @@ const ESCALATION_LEVELS = {
     4: { type: 'restrict',  text: 'تقييد كامل (48h)',    pushTitle: '🔒 تقييد كامل تلقائي',     pushBody: 'تمّ تقييد الحساب تلقائياً بعد رصد مخالفات متكررة. لا يمكن إرسال رسائل لمدة 48 ساعة.',    level: 'all',      hours: 48 },
     5: { type: 'suspend',   text: 'إيقاف (3 أيام)',      pushTitle: '⛔ إيقاف تلقائي للحساب',   pushBody: 'تمّ إيقاف الحساب تلقائياً لمدة 3 أيام بعد رصد مخالفات متكررة لسياسة الاستخدام.',      hours: 72 },
     6: { type: 'suspend',   text: 'إيقاف (7 أيام)',      pushTitle: '⛔ إيقاف تلقائي للحساب',   pushBody: 'تمّ إيقاف الحساب تلقائياً لمدة 7 أيام بعد رصد مخالفات متكررة لسياسة الاستخدام.',      hours: 168 },
-    7: { type: 'ban',       text: 'إيقاف نهائي + جهاز',  pushTitle: '🚫 إيقاف نهائي تلقائي',    pushBody: 'تمّ إيقاف الحساب والجهاز تلقائياً بشكل نهائي بعد رصد مخالفات متكررة لسياسة الاستخدام.' },
+    7: { type: 'ban',       text: 'إيقاف نهائي + جهاز',  pushTitle: '🚫 إيقاف نهائي تلقائي',    pushBody: 'تمّ إيقاف الحساب تلقائياً بشكل نهائي بعد رصد مخالفات متكررة لسياسة الاستخدام.' },
 };
+
+// نصوص المستويات حين يكون المصدر مشرفاً (source: 'admin') — النصّ الأصلي يقول «تلقائي/نظام الحماية»
+// وكان يصل هكذا حتى لقرار المشرف من البلاغات. الإشعار ومحادثة «فريق هلا» يستعملان النصّ نفسه.
+const ADMIN_WORDING = {
+    1: { title: '⚠️ تنبيه من فريق الإشراف', body: 'راجع فريق الإشراف حسابك ووجد مخالفة لسياسة الاستخدام. هذا تنبيه أول — يُرجى الالتزام بالشروط.' },
+    2: { title: '🔴 تنبيه أخير من فريق الإشراف', body: 'تنبيه أخير بعد مخالفة متكررة لسياسة الاستخدام. المخالفة القادمة ستؤدي إلى تقييد الحساب.' },
+    3: { title: '🔒 تقييد الحساب', body: 'قيّد فريق الإشراف حسابك بعد مراجعة مخالفات. لا يمكن بدء محادثات جديدة لمدة 24 ساعة.' },
+    4: { title: '🔒 تقييد كامل للحساب', body: 'قيّد فريق الإشراف حسابك بعد مراجعة مخالفات متكررة. لا يمكن إرسال رسائل لمدة 48 ساعة.' },
+    5: { title: '⛔ إيقاف الحساب', body: 'أوقف فريق الإشراف حسابك لمدة 3 أيام بعد مراجعة مخالفات متكررة لسياسة الاستخدام.' },
+    6: { title: '⛔ إيقاف الحساب', body: 'أوقف فريق الإشراف حسابك لمدة 7 أيام بعد مراجعة مخالفات متكررة لسياسة الاستخدام.' },
+    7: { title: '🚫 إيقاف نهائي', body: 'أوقف فريق الإشراف الحساب بشكل نهائي بعد مراجعة مخالفات متكررة لسياسة الاستخدام.' }
+};
+
+/** عنوان ونصّ المستوى بحسب المصدر */
+function wordingFor(level, source) {
+    const cfg = ESCALATION_LEVELS[level];
+    if (source === 'admin' && ADMIN_WORDING[level]) return ADMIN_WORDING[level];
+    return { title: cfg.pushTitle, body: cfg.pushBody };
+}
 
 /**
  * تصعيد عقوبة المستخدم للمستوى التالي تلقائياً
@@ -131,8 +150,8 @@ async function escalateUser(userId, reason = 'مخالفة سياسة الاست
     try {
         const pushNotificationService = require('../services/pushNotificationService');
         await pushNotificationService.sendNotificationToUser(userId, {
-            title: levelConfig.pushTitle,
-            body: `${levelConfig.pushBody}\nالسبب: ${reason}`
+            title: wordingFor(newLevel, source).title,
+            body: `${wordingFor(newLevel, source).body}\nالسبب: ${reason}`
         }, {
             type: levelConfig.type === 'warn' ? 'warning' : 'account_suspended',
             escalationLevel: newLevel
@@ -146,7 +165,7 @@ async function escalateUser(userId, reason = 'مخالفة سياسة الاست
         const until = levelConfig.hours ? new Date(Date.now() + levelConfig.hours * 3600 * 1000) : null;
         await require('../utils/supportThread').postPenalty(userId, {
             level: newLevel, action: levelConfig.type, until,
-            title: levelConfig.pushTitle, body: levelConfig.pushBody, reason
+            title: wordingFor(newLevel, source).title, body: wordingFor(newLevel, source).body, reason
         });
     } catch (e) {
         console.error('Support thread (escalation) error:', e.message);

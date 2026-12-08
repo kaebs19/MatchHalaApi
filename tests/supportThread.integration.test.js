@@ -133,6 +133,10 @@ test('محادثة فريق هلا', { skip: !hasMongod && 'mongod غير متو
     assert.equal(badThread.messages[0].penalty.action, 'warn');
     assert.equal(badThread.messages[0].penalty.level, 1);
     assert.match(badThread.messages[0].text, /السبب: رسائل مسيئة/);
+    // قرار المشرف لا يُوصف «تلقائياً»
+    assert.match(badThread.messages[0].text, /فريق الإشراف/);
+    assert.doesNotMatch(badThread.messages[0].text, /تلقائي|نظام الحماية/);
+    assert.match(pushed.at(-1).n.title, /فريق الإشراف/);
     assert.doesNotMatch(badThread.messages[0].text, /reporter/);
     await escalateUser(String(bad), 'رسائل مسيئة', 'admin');
     await escalateUser(String(bad), 'رسائل مسيئة', 'admin');
@@ -141,6 +145,12 @@ test('محادثة فريق هلا', { skip: !hasMongod && 'mongod غير متو
     assert.equal(badThread.messages[0].penalty.action, 'restrict');
     assert.equal(badThread.messages[0].penalty.level, 3);
     assert.ok(badThread.messages[0].penalty.until, 'موعد الانتهاء');
+    assert.match(badThread.messages[0].text, /قيّد فريق الإشراف/);
+    // التصعيد التلقائي يبقى بنصّه
+    const auto = await mk('auto');
+    await escalateUser(String(auto), 'سبام', 'auto');
+    const autoMsg = (await call('GET', '/mobile/support', { user: auto })).body.data.messages[0];
+    assert.match(autoMsg.text, /نظام الحماية/);
 
     // حذف رسالة / قفل محادثة
     await support.postNotice(bad, 'message_removed', 'حذفنا رسالة لك');
