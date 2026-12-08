@@ -154,7 +154,8 @@ async function postTeamText(userId, text, { adminId = null, reportId = null } = 
 const PENALTY_MERGE_MS = 60 * 1000;
 async function postPenalty(userId, { level, action, until = null, title, body, reason }) {
     try {
-        const text = [title, body, reason ? `السبب: ${reason}` : null].filter(Boolean).join('\n')
+        // العنوان (pushTitle) لا يُكتب — بطاقة التطبيق لها عنوانها بحسب نوع العقوبة
+        const text = [body || title, reason ? `السبب: ${reason}` : null].filter(Boolean).join('\n')
             .slice(0, TEAM_TEXT_MAX);
         const penalty = { level, action, until };
         const t = await SupportThread.findOne({ user: userId }, { messages: { $slice: -1 }, unreadForUser: 1 }).lean();
