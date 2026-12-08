@@ -165,6 +165,9 @@ async function sendOfficialWarning(params) {
         console.error('⚠️ push error (official warning):', e.message);
     }
 
+    // 💬 نسخة في محادثة «فريق هلا» — سجلّ يرجع إليه المستخدم بزرّ الاعتراض
+    await require('./supportThread').postOfficialWarning(userId, { title, body, warningId: warning._id });
+
     // Socket.IO — إبلاغ التطبيق فوراً بعرض الـ Modal
     try {
         if (global.io) {

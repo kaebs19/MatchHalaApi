@@ -2130,6 +2130,95 @@ router.post("/:id/escalate", protect, adminOnly, async (req, res) => {
 // @desc    حظر جهاز المستخدم — يمنع إنشاء حسابات جديدة من نفس الجهاز
 // @access  Private/Admin
 // ══════════════════════════════════════════════════════════
+// ══════════════════════════════════════════════════════════
+// ⛔ القائمة السوداء (utils/blacklist.js): إيقاف الحساب + منع التسجيل بجهازه وهويته لمدة
+// ══════════════════════════════════════════════════════════
+router.get('/blacklist/list', protect, adminOnly, async (req, res) => {
+    try {
+        const BannedDevice = require('../models/BannedDevice');
+        const { status = 'active', page = 1, limit = 50 } = req.query;
+        const now = new Date();
+        const filter = { blacklist: true };
+        if (status === 'active') filter.isActive = true;
+        else if (status === 'ended') filter.isActive = false;
+        const lim = Math.min(Number(limit) || 50, 100);
+        const skip = (Math.max(Number(page) || 1, 1) - 1) * lim;
+        const [items, total, active, permanent] = await Promise.all([
+            BannedDevice.find(filter).sort({ createdAt: -1 }).skip(skip).limit(lim)
+                .select('originalUserId reasonDetails until isActive liftedAt createdAt adminId keychainToken vendorId identityHashes rejectedAttempts')
+                .populate('originalUserId', 'name email profileImage').populate('adminId', 'name').lean(),
+            BannedDevice.countDocuments(filter),
+            BannedDevice.countDocuments({ blacklist: true, isActive: true }),
+            BannedDevice.countDocuments({ blacklist: true, isActive: true, until: null })
+        ]);
+        res.json({
+            success: true,
+            data: {
+                items: items.map((e) => ({
+                    _id: e._id,
+                    user: e.originalUserId || null,
+                    reason: e.reasonDetails,
+                    until: e.until,
+                    isActive: e.isActive && (!e.until || e.until > now),
+                    liftedAt: e.liftedAt,
+                    createdAt: e.createdAt,
+                    admin: e.adminId ? { _id: e.adminId._id, name: e.adminId.name } : null,
+                    hasDevice: !!(e.keychainToken || e.vendorId),
+                    identities: (e.identityHashes || []).length,
+                    attempts: (e.rejectedAttempts || []).length,
+                    lastAttempt: (e.rejectedAttempts || []).slice(-1)[0] || null
+                })),
+                total, page: Number(page) || 1, pages: Math.ceil(total / lim),
+                stats: { active, permanent }
+            }
+        });
+    } catch (error) {
+        console.error('blacklist list error:', error);
+        res.status(500).json({ success: false, message: 'خطأ في الخادم' });
+    }
+});
+
+router.delete('/blacklist/:entryId', protect, adminOnly, async (req, res) => {
+    try {
+        const entry = await require('../utils/blacklist').liftBlacklist(req.params.entryId, { unsuspend: req.query.unsuspend !== '0' });
+        if (!entry) return res.status(404).json({ success: false, message: 'السجلّ غير موجود' });
+        invalidateUsers();
+        res.json({ success: true, message: 'أُزيل من القائمة السوداء' });
+    } catch (error) {
+        console.error('blacklist lift error:', error);
+        res.status(500).json({ success: false, message: 'خطأ في الخادم' });
+    }
+});
+
+router.post('/:id/blacklist', protect, adminOnly, async (req, res) => {
+    try {
+        const { duration, reason } = req.body || {};
+        const entry = await require('../utils/blacklist').addToBlacklist(req.params.id, { duration, reason, adminId: req.user._id });
+        invalidateUsers();
+        res.json({
+            success: true,
+            message: entry.until ? `أُضيف للقائمة السوداء حتى ${require('../utils/blacklist').formatUntilAr(entry.until)}` : 'أُضيف للقائمة السوداء نهائياً',
+            data: { entryId: entry._id, until: entry.until, hasDevice: !entry.pendingFingerprint }
+        });
+    } catch (error) {
+        if (error.status) return res.status(error.status).json({ success: false, message: error.message });
+        console.error('blacklist add error:', error);
+        res.status(500).json({ success: false, message: 'خطأ في الخادم' });
+    }
+});
+
+// حالة القائمة السوداء لمستخدم (لصفحة المستخدم)
+router.get('/:id/blacklist', protect, adminOnly, async (req, res) => {
+    try {
+        const BannedDevice = require('../models/BannedDevice');
+        const e = await BannedDevice.findOne({ blacklist: true, originalUserId: req.params.id, isActive: true })
+            .select('until reasonDetails createdAt').lean();
+        res.json({ success: true, data: e ? { _id: e._id, until: e.until, reason: e.reasonDetails, createdAt: e.createdAt } : null });
+    } catch (error) {
+        res.status(500).json({ success: false, message: 'خطأ في الخادم' });
+    }
+});
+
 router.post('/:id/ban-device', protect, adminOnly, async (req, res) => {
     try {
         const BannedDevice = require('../models/BannedDevice');

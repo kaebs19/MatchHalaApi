@@ -130,11 +130,7 @@ const bannedDeviceCheck = async (req, res, next) => {
             console.error('bannedDeviceCheck log error:', logErr.message);
         }
 
-        return res.status(403).json({
-            success: false,
-            message: 'لا يمكن استخدام هذا الجهاز — محظور',
-            code: 'DEVICE_BANNED'
-        });
+        return res.status(403).json(require('../utils/blacklist').bannedResponse(bannedDevice, 'لا يمكن استخدام هذا الجهاز — محظور'));
     } catch (err) {
         console.error('bannedDeviceCheck error:', err);
         // فشل الفحص → نترك الطلب يمر (fail-open) حتى لا نعطّل الدخول بسبب خطأ في DB

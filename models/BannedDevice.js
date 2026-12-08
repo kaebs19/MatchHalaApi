@@ -78,6 +78,14 @@ const bannedDeviceSchema = new mongoose.Schema({
         default: false,
         index: true
     },
+    // ⛔ القائمة السوداء (٩ ديسمبر ٢٠٢٦، utils/blacklist.js): قرار المشرف على حساب بمدة —
+    //    يُوقف الحساب ويمنع التسجيل من جديد بجهازه (Keychain/vendorId — لا البصمة: تتصادم)
+    //    وبهويته (بريد، أبل، جوجل، فيسبوك كـ HMAC) حتى `until` (null = دائم).
+    //    المنتهي يُطفأ isActive بالكنس الدوري، فكل فحوص isActive القائمة تحترم المدة.
+    blacklist: { type: Boolean, default: false, index: true },
+    until: { type: Date, default: null },
+    identityHashes: { type: [String], default: undefined, index: true },
+    liftedAt: { type: Date, default: null },
     // محاولات التسجيل/الدخول من هذا الجهاز بعد الحظر
     rejectedAttempts: [{
         attemptedAt: { type: Date, default: Date.now },
@@ -87,7 +95,7 @@ const bannedDeviceSchema = new mongoose.Schema({
         // ✅ نوع المحاولة — يساعد الأدمن يرى نية التهرب (register متكرر = نية)
         action: {
             type: String,
-            enum: ['login', 'register', 'google', 'apple'],
+            enum: ['login', 'register', 'google', 'apple', 'facebook'],
             default: 'login'
         }
     }]

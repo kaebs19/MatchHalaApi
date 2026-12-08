@@ -160,7 +160,7 @@ async function postPenalty(userId, { level, action, until = null, title, body, r
         const penalty = { level, action, until };
         const t = await SupportThread.findOne({ user: userId }, { messages: { $slice: -1 }, unreadForUser: 1 }).lean();
         const last = t?.messages?.[0];
-        if (last && last.kind === 'penalty' && Date.now() - new Date(last.createdAt).getTime() < PENALTY_MERGE_MS) {
+        if (last && last.kind === 'penalty' && last.penalty?.level > 0 && Date.now() - new Date(last.createdAt).getTime() < PENALTY_MERGE_MS) {
             const updated = await SupportThread.findOneAndUpdate(
                 { user: userId, 'messages._id': last._id },
                 { $set: { 'messages.$.text': text, 'messages.$.penalty': penalty } },
@@ -192,6 +192,24 @@ async function postNotice(userId, kind, text, { push = false } = {}) {
     }
 }
 
+/**
+ * التنبيه الرسمي من المشرف (قوالب «تنبيه رسمي» في صفحة المستخدم) ← بطاقة «تنبيه على حسابك» بزرّ الاعتراض.
+ * kind: penalty بمستوى 0 كي تعرضه النسخ الحالية من التطبيق كما هي. بلا push — sendOfficialWarning يرسله.
+ * لا يُدمج مع رسائل التصعيد (postPenalty) عمداً.
+ */
+async function postOfficialWarning(userId, { title, body, warningId } = {}) {
+    try {
+        const text = [title, body].filter(Boolean).join('\n').slice(0, TEAM_TEXT_MAX);
+        if (!text.trim()) return null;
+        return await pushMessage(userId, {
+            from: 'team', kind: 'penalty', text, createdAt: new Date(),
+            penalty: { level: 0, action: 'warn', until: null }
+        });
+    } catch (e) {
+        console.error('supportThread.postOfficialWarning:', e.message);
+    }
+}
+
 async function postUserText(userId, text) {
     const clean = String(text || '').trim().slice(0, USER_TEXT_MAX);
     if (!clean) return null;
@@ -205,6 +223,6 @@ async function summaryFor(userId) {
 }
 
 module.exports = {
-    postReportUpdate, postTeamText, postUserText, postPenalty, postNotice, summaryFor, publicMessage, autoText,
+    postReportUpdate, postTeamText, postUserText, postPenalty, postNotice, postOfficialWarning, summaryFor, publicMessage, autoText,
     USER_TEXT_MAX, TEAM_TEXT_MAX, CATEGORY_AR, isValidId: (id) => mongoose.isValidObjectId(id)
 };

@@ -45,6 +45,7 @@ const { detectExternalPromotion, recordExternalPromoViolation, isBioLocked } = r
 
 // ✅ حظر الأجهزة
 const BannedDevice = require('../models/BannedDevice');
+const blacklist = require('../utils/blacklist');
 const bannedDeviceCheck = require('../middleware/bannedDeviceCheck');
 const { isStrictDeviceVersion } = require('../utils/strictDeviceMode');
 const { checkSignals: checkFpNoise } = require('../utils/deviceFingerprintNoise');
@@ -76,7 +77,7 @@ router.post('/check-device-ban', async (req, res) => {
                 ...(vendorId ? [{ vendorId }] : [])
             ]
         })
-        .select('_id reason reasonDetails bannedBy createdAt deviceFingerprint keychainToken vendorId originalUserId')
+        .select('_id reason reasonDetails bannedBy createdAt deviceFingerprint keychainToken vendorId originalUserId until')
         .populate('originalUserId', 'name email halaId profileImage createdAt suspension bannedWords');
 
         // ✅ نطلب إشارة واحدة فريدة (غير ضوضائية) على الأقل
@@ -144,6 +145,7 @@ router.post('/check-device-ban', async (req, res) => {
                 reason: bannedDevice?.reasonDetails || bannedDevice?.reason || null,
                 bannedAt: bannedDevice?.createdAt || null,
                 bannedBy: bannedDevice?.bannedBy || null,    // 'admin' | 'auto' | 'spam_system'
+                until: bannedDevice?.until ? new Date(bannedDevice.until).toISOString() : null,   // القائمة السوداء بمدة؛ null = دائم
                 originalAccount,
                 canAppeal: !!bannedDevice
             }
@@ -238,9 +240,17 @@ const saveLoginRecord = async (user, req) => {
             if (deviceToken) setFields.keychainToken = deviceToken;
             if (vendorId) setFields.vendorId = vendorId;
             await BannedDevice.updateMany(
-                { originalUserId: user._id, pendingFingerprint: true },
+                { originalUserId: user._id, pendingFingerprint: true, blacklist: { $ne: true } },
                 { $set: setFields }
             );
+            // القائمة السوداء: Keychain/vendorId فقط (البصمة تتصادم)
+            const { deviceFingerprint: _fp, ...noFp } = setFields;
+            if (deviceToken || vendorId) {
+                await BannedDevice.updateMany(
+                    { originalUserId: user._id, pendingFingerprint: true, blacklist: true },
+                    { $set: noFp }
+                );
+            }
         } catch (e) { /* fail-silent */ }
     }
 };
@@ -410,11 +420,16 @@ router.post('/register', registerValidation, validate, async (req, res) => {
                 });
                 await bannedDevice.save();
 
-                return res.status(403).json({
-                    success: false,
-                    message: 'لا يمكن إنشاء حساب من هذا الجهاز',
-                    code: 'DEVICE_BANNED'
-                });
+                return res.status(403).json(blacklist.bannedResponse(bannedDevice, 'لا يمكن إنشاء حساب من هذا الجهاز'));
+            }
+        }
+
+        // ⛔ القائمة السوداء بالهوية — نفس البريد من جهاز آخر أو بعد حذف الحساب
+        {
+            const bl = await blacklist.findByIdentity({ email });
+            if (bl) {
+                await blacklist.logAttempt(bl, { email, name, ip: getClientIP(req), action: 'register' });
+                return res.status(403).json(blacklist.bannedResponse(bl, 'لا يمكن إنشاء حساب بهذا البريد'));
             }
         }
 
@@ -537,11 +552,7 @@ router.post('/login', loginValidation, validate, async (req, res) => {
                 });
                 await bannedDevice.save();
 
-                return res.status(403).json({
-                    success: false,
-                    message: 'هذا الجهاز محظور من استخدام التطبيق',
-                    code: 'DEVICE_BANNED'
-                });
+                return res.status(403).json(blacklist.bannedResponse(bannedDevice, 'هذا الجهاز محظور من استخدام التطبيق'));
             }
 
             // تحديث بصمة الجهاز
@@ -2161,6 +2172,14 @@ router.post('/google', bannedDeviceCheck, async (req, res) => {
                 if (nameCheck.hasBannedWords) safeName = nameCheck.censoredText;
             }
 
+            // ⛔ القائمة السوداء بالهوية — حساب جديد بنفس حساب جوجل أو البريد
+            {
+                const bl = await blacklist.findByIdentity({ email, googleId });
+                if (bl) {
+                    await blacklist.logAttempt(bl, { email, ip: getClientIP(req), action: 'google' });
+                    return res.status(403).json(blacklist.bannedResponse(bl, 'لا يمكن إنشاء حساب بهذه البيانات'));
+                }
+            }
             // إنشاء مستخدم جديد
             isNewUser = true;
             user = new User({
@@ -2358,6 +2377,14 @@ router.post('/facebook', bannedDeviceCheck, async (req, res) => {
                 if (nameCheck.hasBannedWords) safeName = nameCheck.censoredText;
             }
 
+            // ⛔ القائمة السوداء بالهوية — حساب جديد بنفس حساب فيسبوك أو البريد
+            {
+                const bl = await blacklist.findByIdentity({ email, facebookId });
+                if (bl) {
+                    await blacklist.logAttempt(bl, { email, ip: getClientIP(req), action: 'facebook' });
+                    return res.status(403).json(blacklist.bannedResponse(bl, 'لا يمكن إنشاء حساب بهذه البيانات'));
+                }
+            }
             isNewUser = true;
             user = new User({
                 name: safeName,
@@ -2516,6 +2543,14 @@ router.post('/apple', bannedDeviceCheck, async (req, res) => {
                 user.authProvider = 'apple';
             }
         } else {
+            // ⛔ القائمة السوداء بالهوية — حساب جديد بنفس حساب أبل أو البريد
+            {
+                const bl = await blacklist.findByIdentity({ email, appleId });
+                if (bl) {
+                    await blacklist.logAttempt(bl, { email, ip: getClientIP(req), action: 'apple' });
+                    return res.status(403).json(blacklist.bannedResponse(bl, 'لا يمكن إنشاء حساب بهذه البيانات'));
+                }
+            }
             // إنشاء مستخدم جديد
             isNewUser = true;
 
