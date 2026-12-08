@@ -1,0 +1,26 @@
+.blacklist-page { padding: 16px; }
+.blacklist-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.blacklist-head h2 { margin: 0; }
+.blacklist-stats { color: var(--text-secondary, #666); font-size: 14px; }
+.blacklist-hint { color: var(--text-secondary, #666); font-size: 13px; margin: 8px 0 12px; }
+.blacklist-tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.blacklist-tabs button { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border-color, #ddd);
+  background: var(--bg-secondary, #fff); color: var(--text-primary, #222); cursor: pointer; }
+.blacklist-tabs button.active { background: #c62828; border-color: #c62828; color: #fff; }
+.blacklist-list { display: flex; flex-direction: column; gap: 8px; }
+.blacklist-row { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px;
+  background: var(--bg-secondary, #fff); box-shadow: 0 1px 3px rgba(0,0,0,0.06); min-width: 0; }
+.blacklist-row.ended { opacity: 0.6; }
+.blacklist-row img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.blacklist-main { flex: 1; min-width: 0; }
+.blacklist-name { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 700; }
+.blacklist-name .link-btn { background: none; border: none; padding: 0; color: var(--primary-color, #6c4cff); font-weight: 700; cursor: pointer; font-size: 15px; }
+.blacklist-badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #fdecec; color: #c62828; }
+.blacklist-badge.perm { background: #c62828; color: #fff; }
+.blacklist-badge.muted { background: var(--bg-tertiary, #eee); color: var(--text-secondary, #666); }
+.blacklist-reason { font-size: 13px; margin-top: 4px; color: var(--text-primary, #222); overflow-wrap: anywhere; }
+.blacklist-meta { font-size: 12px; margin-top: 4px; color: var(--text-secondary, #777); overflow-wrap: anywhere; }
+.blacklist-lift { border: 1px solid #c62828; color: #c62828; background: transparent; border-radius: 10px; padding: 6px 12px; cursor: pointer; flex-shrink: 0; }
+.blacklist-empty { padding: 40px; text-align: center; color: var(--text-secondary, #777); }
+.blacklist-pager { display: flex; gap: 12px; justify-content: center; align-items: center; margin-top: 14px; }
+@media (max-width: 600px) { .blacklist-row { flex-wrap: wrap; } }

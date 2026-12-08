@@ -1,0 +1,15 @@
+.bl-status { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 10px;
+  background: var(--bg-tertiary, #fdecec); color: #c62828; font-size: 13px; font-weight: 600; }
+.bl-status button { border: 1px solid currentColor; background: transparent; color: inherit; border-radius: 8px;
+  padding: 3px 10px; cursor: pointer; font-size: 12px; }
+.bl-modal-durations { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 14px; }
+.bl-modal-durations button { padding: 10px 6px; border-radius: 10px; border: 1px solid var(--border-color, #ddd);
+  background: var(--bg-secondary, #fff); color: var(--text-primary, #222); cursor: pointer; font-weight: 600; }
+.bl-modal-durations button.active { border-color: #c62828; background: #c62828; color: #fff; }
+.bl-modal textarea { width: 100%; min-height: 70px; border-radius: 10px; padding: 8px; box-sizing: border-box;
+  border: 1px solid var(--border-color, #ddd); background: var(--bg-secondary, #fff); color: var(--text-primary, #222); font-family: inherit; }
+.bl-modal ul { margin: 6px 0 12px; padding-inline-start: 18px; font-size: 13px; color: var(--text-secondary, #555); line-height: 1.8; }
+.bl-modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+.bl-modal-actions button { padding: 8px 16px; border-radius: 10px; border: none; cursor: pointer; font-weight: 700; }
+.bl-modal-actions .bl-confirm { background: #c62828; color: #fff; }
+.bl-modal-actions .bl-cancel { background: var(--bg-tertiary, #eee); color: var(--text-primary, #222); }

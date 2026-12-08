@@ -141,7 +141,7 @@ function SupportInbox({ onViewUserDetail, onCountChange }) {
                                             {KIND[m.kind] || m.kind}
                                             {m.categoryLabel && ` · ${m.categoryLabel}`}
                                             {m.reportedName && ` · عن «${m.reportedName}»`}
-                                            {m.penalty && ` · المستوى ${m.penalty.level}`}
+                                            {m.penalty && (m.penalty.level ? ` · المستوى ${m.penalty.level}` : ' · تنبيه رسمي')}
                                         </div>
                                     )}
                                     <div className="si-msg-text">{m.text}</div>

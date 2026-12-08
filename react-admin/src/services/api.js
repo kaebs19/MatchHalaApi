@@ -783,6 +783,12 @@ export const editUserBio = async (userId, bio) => {
 };
 
 
+// ============ ⛔ القائمة السوداء ============
+export const getBlacklist = async (params = {}) => (await api.get('/users/blacklist/list', { params })).data;
+export const getUserBlacklist = async (userId) => (await api.get('/users/' + userId + '/blacklist')).data;
+export const addToBlacklist = async (userId, duration, reason) => (await api.post('/users/' + userId + '/blacklist', { duration, reason })).data;
+export const liftBlacklist = async (entryId, unsuspend = true) => (await api.delete('/users/blacklist/' + entryId, { params: { unsuspend: unsuspend ? '1' : '0' } })).data;
+
 // ============ Banned Devices APIs ============
 
 export const getBannedDevices = async (params = {}) => {

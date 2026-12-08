@@ -45,6 +45,7 @@ import ConversationMessages from './ConversationMessages';
 import UserStoriesTab, { UserStoriesViewer } from '../components/UserStoriesTab';
 import UserBlockedImagesTab from '../components/UserBlockedImagesTab';
 import PremiumGrantModal from '../components/PremiumGrantModal';
+import BlacklistControl from '../components/BlacklistControl';
 import './UserDetail.css';
 
 const PHOTO_HISTORY_REASONS = {
@@ -3293,7 +3294,7 @@ function UserDetail({ userId, onBack, onNavigateToUser, onViewConversation, init
                                     const token = localStorage.getItem("token");
                                     const res = await fetch("/api/users/" + user._id + "/escalate", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token }, body: JSON.stringify({ reason: "تصعيد من تفاصيل المستخدم" }) });
                                     const data = await res.json();
-                                    if (data.success) { showToast(data.message, "success"); fetchUser(); }
+                                    if (data.success) { showToast(data.message, "success"); fetchUserActivity(); }
                                     else showToast(data.message, "error");
                                 } catch(e) { showToast("فشل التصعيد", "error"); }
                             }} disabled={actionLoading}>🔄 تصعيد تلقائي</button>
@@ -3394,10 +3395,13 @@ function UserDetail({ userId, onBack, onNavigateToUser, onViewConversation, init
                                     const token = localStorage.getItem("token");
                                     const res = await fetch("/api/users/" + user._id + "/ban-device", { method: "POST", headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token }, body: JSON.stringify({ reason: "admin", details: "حظر من تفاصيل المستخدم" }) });
                                     const data = await res.json();
-                                    if (data.success) { showToast(data.message, "success"); fetchUser(); }
+                                    if (data.success) { showToast(data.message, "success"); fetchUserActivity(); }
                                     else showToast(data.message, "error");
                                 } catch(e) { showToast("فشل حظر الجهاز", "error"); }
                             }} disabled={actionLoading}>📵 حظر الجهاز</button>
+
+                            {/* ⛔ القائمة السوداء: إيقاف بمدة + منع التسجيل بالجهاز والهوية */}
+                            <BlacklistControl user={user} onChanged={fetchUserActivity} />
 
                             {/* Send Notification */}
                             <button className="admin-action-btn notify" onClick={() => setShowNotifyModal(true)} disabled={actionLoading}>
