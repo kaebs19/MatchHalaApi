@@ -160,7 +160,7 @@ async function postPenalty(userId, { level, action, until = null, title, body, r
         const penalty = { level, action, until };
         const t = await SupportThread.findOne({ user: userId }, { messages: { $slice: -1 }, unreadForUser: 1 }).lean();
         const last = t?.messages?.[0];
-        if (last && last.kind === 'penalty' && last.penalty?.level > 0 && Date.now() - new Date(last.createdAt).getTime() < PENALTY_MERGE_MS) {
+        if (level > 0 && last && last.kind === 'penalty' && last.penalty?.level > 0 && Date.now() - new Date(last.createdAt).getTime() < PENALTY_MERGE_MS) {
             const updated = await SupportThread.findOneAndUpdate(
                 { user: userId, 'messages._id': last._id },
                 { $set: { 'messages.$.text': text, 'messages.$.penalty': penalty } },

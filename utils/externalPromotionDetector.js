@@ -514,6 +514,7 @@ async function recordExternalPromoViolation(user, logContext = null) {
         ? new Date(rr.messagingRestrictedUntil) : null;
 
     let lockApplied = false;
+    let pauseForThread = null;   // إيقاف فعلي (لا تقييد مشرف أشدّ) ← رسالة في «فريق هلا»
     const suspended = false;   // ⚠️ لا تعليق حساب آلياً بعد الآن — المراجعة في اللوحة
     let message = null;
     let durationMinutes = 0;
@@ -535,6 +536,7 @@ async function recordExternalPromoViolation(user, logContext = null) {
             r.messagingRestrictedUntil = lockUntil;
             r.messagingRestrictedLevel = 'new_only';
             r.restrictionReason = 'external_promotion';
+            pauseForThread = { until: lockUntil, minutes: durationMinutes };
         }
         lockApplied = true;
         message = `أُوقف بدء محادثات جديدة لمدة ${formatDurationArabic(durationMinutes)} بسبب تكرار مشاركة حسابات خارجية. محادثاتك الحالية تعمل كالمعتاد.`;
@@ -588,6 +590,15 @@ async function recordExternalPromoViolation(user, logContext = null) {
     }
 
     await user.save();
+
+    // 💬 الإيقاف وحده يصل «فريق هلا» (لا كل محاولة — لها نافذتها في المحادثة). مستوى 0 كي لا يُدمج مع التصعيد.
+    if (pauseForThread) {
+        require('./supportThread').postPenalty(user._id, {
+            level: 0, action: 'restrict', until: pauseForThread.until,
+            body: `أُوقف بدء محادثات جديدة لمدة ${formatDurationArabic(pauseForThread.minutes)} بسبب تكرار مشاركة حسابات خارجية (أرقام أو روابط أو حسابات تواصل). محادثاتك الحالية تعمل كالمعتاد.\nإن تكرّر: إيقاف ${formatDurationArabic(calculateLockMinutes(user.externalPromo.lockCount + 1))}.`,
+            reason: 'مشاركة حسابات خارجية'
+        }).catch(() => {});
+    }
 
     return {
         violations: user.externalPromo.violations,

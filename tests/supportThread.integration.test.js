@@ -182,6 +182,23 @@ test('محادثة فريق هلا', { skip: !hasMongod && 'mongod غير متو
     pushSvc.sendNotificationToUser = realSend;
     await escalateUser(String(esc), 'سبام', 'admin'); await wait();
     assert.equal((await call('GET', '/mobile/support', { user: esc })).body.data.messages.length, 1);
+
+    // الترويج الخارجي: المحاولات 1–4 لا تصل، والإيقاف عند الخامسة يصل بطاقة تقييد بموعدها، ولا يُدمج في رسالة التصعيد
+    const { recordExternalPromoViolation } = require('../utils/externalPromotionDetector');
+    for (let i = 0; i < 4; i++) await recordExternalPromoViolation(await User.findById(esc));
+    await wait();
+    assert.equal((await call('GET', '/mobile/support', { user: esc })).body.data.messages.length, 1, 'المحاولات لا تُنسخ');
+    const res5 = await recordExternalPromoViolation(await User.findById(esc));
+    assert.equal(res5.lockApplied, true);
+    await wait();
+    const escThread = (await call('GET', '/mobile/support', { user: esc })).body.data.messages;
+    assert.equal(escThread.length, 2, 'رسالة الإيقاف مستقلة عن التصعيد');
+    const pause = escThread[1];
+    assert.equal(pause.penalty.action, 'restrict');
+    assert.equal(pause.penalty.level, 0);
+    assert.ok(pause.penalty.until);
+    assert.match(pause.text, /أُوقف بدء محادثات جديدة/);
+    assert.match(pause.text, /إن تكرّر/);
 });
 
 test.after(async () => {
