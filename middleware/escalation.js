@@ -155,7 +155,7 @@ async function escalateUser(userId, reason = 'مخالفة سياسة الاست
         }, {
             type: levelConfig.type === 'warn' ? 'warning' : 'account_suspended',
             escalationLevel: newLevel
-        });
+        }, true, { skipSupport: true });   // المحادثة ← postPenalty أدناه
     } catch (e) {
         console.error('Push notification error:', e.message);
     }

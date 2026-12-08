@@ -210,6 +210,46 @@ async function postOfficialWarning(userId, { title, body, warningId } = {}) {
     }
 }
 
+// أنواع إشعارات الإشراف التي تُنسخ للمحادثة — القيمة: نوع البطاقة (warn/restrict/suspend = بزرّ الاعتراض، null = إجراء بلا اعتراض)
+// ⚠️ غير المذكور لا يُنسخ: message_deleted يكتبه reports.js بنفسه، official_warning ← postOfficialWarning، التصعيد ← postPenalty (skipSupport)،
+//    وتحذيرات الترويج الخارجي التلقائية (promo_warning/external_promo) نظام منفصل بنافذته — تُغرق المحادثة.
+const MIRROR_TYPES = {
+    warning: 'warn', account_warning: 'warn',
+    account_restricted: 'restrict', restriction: 'restrict',
+    account_suspended: 'suspend',
+    photo_action: null, photo_removed: null, photo_changed: null, name_action: null,
+    story_removed: null, story_held: null, story_banned: null,
+    conversations_wiped: null, conversations_censored: null,
+    account_hidden: null, account_unhidden: null,
+    restriction_lifted: null, account_unsuspended: null
+};
+const MIRROR_DEDUPE_MS = 15 * 1000;
+
+/** نسخة من إشعار إشرافي في المحادثة. لا يرمي ولا يُنتظَر. */
+function mirrorNotification(userId, notification, type) {
+    if (!Object.prototype.hasOwnProperty.call(MIRROR_TYPES, type) || !mongoose.isValidObjectId(String(userId))) return null;
+    return (async () => {
+        try {
+            const title = String(notification?.title || '').trim();
+            const body = String(notification?.body || '').trim();
+            const text = [title, body].filter(Boolean).join('\n').slice(0, TEAM_TEXT_MAX);
+            if (!text) return null;
+            // نفس الإشعار مرتين (مسار يرسل مرتين) ← رسالة واحدة
+            const t = await SupportThread.findOne({ user: userId }, { messages: { $slice: -1 } }).lean();
+            const last = t?.messages?.[0];
+            if (last && last.text === text && Date.now() - new Date(last.createdAt).getTime() < MIRROR_DEDUPE_MS) return null;
+            const action = MIRROR_TYPES[type];
+            return await pushMessage(userId, {
+                from: 'team', kind: action ? 'penalty' : 'moderation', text, createdAt: new Date(),
+                ...(action ? { penalty: { level: 0, action, until: null } } : {})
+            });
+        } catch (e) {
+            console.error('supportThread.mirrorNotification:', e.message);
+            return null;
+        }
+    })();
+}
+
 async function postUserText(userId, text) {
     const clean = String(text || '').trim().slice(0, USER_TEXT_MAX);
     if (!clean) return null;
@@ -223,6 +263,6 @@ async function summaryFor(userId) {
 }
 
 module.exports = {
-    postReportUpdate, postTeamText, postUserText, postPenalty, postNotice, postOfficialWarning, summaryFor, publicMessage, autoText,
+    postReportUpdate, postTeamText, postUserText, postPenalty, postNotice, postOfficialWarning, mirrorNotification, MIRROR_TYPES, summaryFor, publicMessage, autoText,
     USER_TEXT_MAX, TEAM_TEXT_MAX, CATEGORY_AR, isValidId: (id) => mongoose.isValidObjectId(id)
 };

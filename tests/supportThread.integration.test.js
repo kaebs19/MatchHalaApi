@@ -25,6 +25,7 @@ auth.adminOnly = (req, res, next) => next();
 // لا push في الاختبار
 const pushSvc = require('../services/pushNotificationService');
 const pushed = [];
+const realSend = pushSvc.sendNotificationToUser;
 pushSvc.sendNotificationToUser = async (userId, n, data) => { pushed.push({ userId, n, data }); };
 
 const mongoose = require('mongoose');
@@ -160,6 +161,27 @@ test('محادثة فريق هلا', { skip: !hasMongod && 'mongod غير متو
     assert.equal(badThread.messages[1].penalty, null);
     // ويستطيع الردّ
     assert.equal((await call('POST', '/mobile/support/messages', { user: bad, json: { text: 'لم أقصد' } })).status, 201);
+
+    // إشعارات الإشراف الأخرى تُنسخ من خدمة الإشعارات نفسها (حذف صورة/قصة/نبذة، تقييد…)
+    const mod = await mk('mod');
+    const wait = () => new Promise(r => setTimeout(r, 300));
+    await realSend(String(mod), { title: '🗑️ حُذفت صورتك', body: 'حذف فريق الإشراف صورة العرض لمخالفتها السياسة.' }, { type: 'photo_removed' }); await wait();
+    await realSend(String(mod), { title: '🗑️ حُذفت صورتك', body: 'حذف فريق الإشراف صورة العرض لمخالفتها السياسة.' }, { type: 'photo_removed' }); await wait();
+    await realSend(String(mod), { title: '🗑️ حُذفت قصتك', body: 'حذف فريق هلا إحدى قصصك.' }, { type: 'story_removed' }); await wait();
+    await realSend(String(mod), { title: '⚠️ تم حذف النبذة', body: 'نبذتك خالفت السياسة.' }, { type: 'warning' }); await wait();
+    await realSend(String(mod), { title: '🔒 منع تغيير الصورة', body: 'لمدة 7 أيام.' }, { type: 'restriction' }); await wait();
+    await realSend(String(mod), { title: 'إعجاب', body: 'أعجب بك أحدهم' }, { type: 'like' }); await wait();
+    await realSend(String(mod), { title: 'تنبيه', body: 'تصعيد' }, { type: 'warning' }, true, { skipSupport: true }); await wait();
+    const modThread = (await call('GET', '/mobile/support', { user: mod })).body.data.messages;
+    assert.deepEqual(modThread.map(m => m.kind), ['moderation', 'moderation', 'penalty', 'penalty'], 'المكرّر والإعجاب وskipSupport لا تُنسخ');
+    assert.match(modThread[0].text, /حُذفت صورتك\n/);
+    assert.equal(modThread[2].penalty.action, 'warn');
+    assert.equal(modThread[3].penalty.action, 'restrict');
+    // التصعيد لا يتكرّر (postPenalty وحده)
+    const esc = await mk('esc');
+    pushSvc.sendNotificationToUser = realSend;
+    await escalateUser(String(esc), 'سبام', 'admin'); await wait();
+    assert.equal((await call('GET', '/mobile/support', { user: esc })).body.data.messages.length, 1);
 });
 
 test.after(async () => {

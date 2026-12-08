@@ -90,6 +90,11 @@ const buildProfileCard = async (recipient, data) => {
 // opts.push=false: يُحفظ في قائمة الإشعارات بلا push (المستلم متصل ويرى الحدث داخل التطبيق)
 const sendNotificationToUser = async (userId, notification, data = {}, saveToDb = true, opts = {}) => {
     try {
+        // 💬 إجراءات الإشراف (حذف صورة/نبذة/قصة، تقييد، إيقاف…) ← نسخة في محادثة «فريق هلا» — من هنا كي لا يفوت مسار.
+        //    opts.skipSupport لمن يكتب في المحادثة بنفسه (التصعيد ← postPenalty).
+        if (!opts.skipSupport && data && data.type) {
+            require('../utils/supportThread').mirrorNotification(userId, notification, data.type);
+        }
         const user = await User.findById(userId);
 
         if (!user) {
