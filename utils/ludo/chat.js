@@ -99,10 +99,11 @@ async function report(userId, gameId, targetId, category, note) {
     ].filter(Boolean).join('\n\n').slice(0, 1000);
 
     const Report = require('../../models/Report');
-    await Report.create({
+    const created = await Report.create({
         type: 'user', reportedBy: id, reportedUser: target, category, description,
         priority: category === 'harassment' || category === 'hate_speech' ? 'high' : 'medium'
     });
+    require('../supportThread').postReportUpdate(created, 'received');   // 💬 «استلمنا بلاغك»
     return { already: false };
 }
 

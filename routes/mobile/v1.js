@@ -20,6 +20,7 @@ router.use('/', require('./stickers'));
 router.use('/', require('./notifications'));
 router.use('/', require('./device'));
 router.use('/', require('./reports'));
+router.use('/', require('./support'));
 router.use('/', require('./warnings'));
 router.use('/', require('./wheel'));
 router.use('/', require('./bootstrap'));

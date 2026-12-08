@@ -1,0 +1,159 @@
+// 💬 محادثة «فريق هلا» — النشر والقراءة (models/SupportThread.js)
+//
+// رسائل الفريق تُبثّ بسوكت `support:message` لغرفة user:<id>. Push فقط لردّ المشرف النصّي
+// (الرسائل التلقائية للبلاغات يرافقها إشعار report_result القائم — لا إشعار مكرّر).
+
+const mongoose = require('mongoose');
+const SupportThread = require('../models/SupportThread');
+
+const MAX_MESSAGES = 300;        // الأقدم يخرج
+const USER_TEXT_MAX = 1000;
+const TEAM_TEXT_MAX = 2000;
+
+const CATEGORY_AR = {
+    spam: 'رسائل مزعجة', harassment: 'تحرّش أو إزعاج', inappropriate_content: 'محتوى غير لائق',
+    inappropriate: 'محتوى غير لائق', fake_profile: 'حساب مزيّف', hate_speech: 'خطاب كراهية',
+    violence: 'عنف', fraud: 'احتيال', impersonation: 'انتحال شخصية', other: 'سبب آخر'
+};
+
+/** النصّ التلقائي لكل نوع — النتيجة عامة بلا تفاصيل العقوبة */
+function autoText(kind, info = {}) {
+    const who = info.reportedName ? ` عن «${info.reportedName}»` : '';
+    switch (kind) {
+        case 'received':
+            return `استلمنا بلاغك${who}. سيراجعه فريق الإشراف ونخبرك بالنتيجة هنا. شكراً لحرصك على سلامة مجتمع هلا.`;
+        case 'resolved':
+            return `راجعنا بلاغك${who} واتخذنا الإجراء المناسب وفق إرشادات المجتمع. شكراً لك.`;
+        case 'no_violation':
+            return `راجعنا بلاغك${who} ولم نجد مخالفة لإرشادات المجتمع. إن تكرّر ما يزعجك يمكنك حظر المستخدم في أي وقت.`;
+        case 'reviewed':
+            return `راجعنا بلاغك${who} وأُغلق. شكراً لحرصك على سلامة مجتمع هلا.`;
+        case 'cancelled':
+            return `أُغلق بلاغك${who} بعد المراجعة.`;
+        default:
+            return '';
+    }
+}
+
+async function reportInfoOf(report) {
+    let reportedName = null;
+    try {
+        const ru = report.reportedUser;
+        if (ru && typeof ru === 'object' && ru.name) reportedName = ru.name;
+        else if (ru) {
+            const User = require('../models/User');
+            const u = await User.findById(ru).select('name').lean();
+            reportedName = u?.name || null;
+        }
+    } catch (_) { /* الاسم اختياري */ }
+    return { category: report.category || null, reportedName };
+}
+
+function publicMessage(m) {
+    return {
+        id: String(m._id),
+        from: m.from,
+        kind: m.kind,
+        text: m.text,
+        reportId: m.report ? String(m.report) : null,
+        category: m.reportInfo?.category || null,
+        categoryLabel: m.reportInfo?.category ? (CATEGORY_AR[m.reportInfo.category] || null) : null,
+        reportedName: m.reportInfo?.reportedName || null,
+        createdAt: m.createdAt
+    };
+}
+
+function emitToUser(userId, event, payload) {
+    try { global.io?.to(`user:${userId}`).emit(event, payload); } catch (_) {}
+}
+
+async function pushMessage(userId, msg, { countForTeam = false } = {}) {
+    const inc = msg.from === 'team' ? { unreadForUser: 1 } : { unreadForTeam: 1 };
+    const thread = await SupportThread.findOneAndUpdate(
+        { user: userId },
+        {
+            $push: { messages: { $each: [msg], $slice: -MAX_MESSAGES } },
+            $inc: inc,
+            $set: { lastMessageAt: msg.createdAt || new Date() }
+        },
+        { upsert: true, new: true, projection: { messages: { $slice: -1 }, unreadForUser: 1 } }
+    );
+    const saved = thread.messages[thread.messages.length - 1];
+    if (msg.from === 'team') {
+        emitToUser(String(userId), 'support:message', { message: publicMessage(saved), unread: thread.unreadForUser });
+    }
+    if (countForTeam || msg.from === 'user') {
+        try { global.io?.to('admin-dashboard').emit('support:user-message', { userId: String(userId) }); } catch (_) {}
+    }
+    return saved;
+}
+
+/**
+ * رسالة تلقائية عن بلاغ — مرة واحدة لكل (بلاغ، نوع). لا تُسقط أي عملية عند الفشل.
+ * @param {object} report وثيقة البلاغ (reportedBy، reportedUser، category)
+ * @param {'received'|'resolved'|'reviewed'|'no_violation'|'cancelled'} kind
+ * @param {{ note?: string, adminId?: any }} opts note = نصّ المشرف الاختياري (يُضاف رسالةً بعدها)
+ */
+async function postReportUpdate(report, kind, opts = {}) {
+    try {
+        const userId = report?.reportedBy?._id || report?.reportedBy;
+        if (!userId || !report?._id) return;
+        // النتيجة لبلاغ قُدِّم بعد الميزة فقط (له رسالة استلام) — إغلاق المتراكم القديم لا يفتح آلاف المحادثات
+        // (ردّ المشرف المكتوب يصل دائماً — كتبه قصداً)
+        let auto = true;
+        if (kind !== 'received') {
+            auto = !!(await SupportThread.exists({
+                user: userId, messages: { $elemMatch: { report: report._id, kind: 'received' } }
+            }));
+        }
+        const exists = auto && await SupportThread.exists({
+            user: userId, messages: { $elemMatch: { report: report._id, kind } }
+        });
+        if (auto && !exists) {
+            const info = await reportInfoOf(report);
+            await pushMessage(userId, {
+                from: 'team', kind, text: autoText(kind, info), report: report._id,
+                reportInfo: info, admin: opts.adminId || null, createdAt: new Date()
+            });
+        }
+        const note = String(opts.note || '').trim();
+        if (note) await postTeamText(userId, note, { adminId: opts.adminId, reportId: report._id });
+    } catch (e) {
+        console.error('supportThread.postReportUpdate:', e.message);
+    }
+}
+
+/** ردّ نصّي من المشرف — مع push */
+async function postTeamText(userId, text, { adminId = null, reportId = null } = {}) {
+    const clean = String(text || '').trim().slice(0, TEAM_TEXT_MAX);
+    if (!clean) return null;
+    const saved = await pushMessage(userId, {
+        from: 'team', kind: 'text', text: clean, report: reportId || null,
+        admin: adminId, createdAt: new Date()
+    });
+    try {
+        const push = require('../services/pushNotificationService');
+        await push.sendNotificationToUser(String(userId), {
+            title: 'فريق هلا',
+            body: clean.length > 120 ? clean.slice(0, 117) + '…' : clean
+        }, { type: 'support_message' }, false);
+    } catch (_) {}
+    return saved;
+}
+
+async function postUserText(userId, text) {
+    const clean = String(text || '').trim().slice(0, USER_TEXT_MAX);
+    if (!clean) return null;
+    return pushMessage(userId, { from: 'user', kind: 'text', text: clean, createdAt: new Date() });
+}
+
+async function summaryFor(userId) {
+    const t = await SupportThread.findOne({ user: userId }, { messages: { $slice: -1 }, unreadForUser: 1, lastMessageAt: 1 }).lean();
+    if (!t || !t.messages?.length) return null;
+    return { unread: t.unreadForUser || 0, lastMessage: publicMessage(t.messages[0]), lastMessageAt: t.lastMessageAt };
+}
+
+module.exports = {
+    postReportUpdate, postTeamText, postUserText, summaryFor, publicMessage, autoText,
+    USER_TEXT_MAX, TEAM_TEXT_MAX, CATEGORY_AR, isValidId: (id) => mongoose.isValidObjectId(id)
+};

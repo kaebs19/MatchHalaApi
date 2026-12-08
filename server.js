@@ -395,6 +395,8 @@ app.use('/api/admin/games', require('./routes/adminGames'));
 app.use('/api/apple/notifications', require('./routes/rewardCallbacks').apple);
 app.use('/api/admob', require('./routes/rewardCallbacks').admob);
 app.use('/api/admin/stories', require('./routes/adminStories'));
+// 💬 محادثات «فريق هلا» (ردود البلاغات — utils/supportThread.js)
+app.use('/api/admin/support', require('./routes/adminSupport'));
 app.use('/api/admin/stickers', require('./routes/adminStickers'));
 app.use('/api/admin/removal-requests', require('./routes/adminRemovalRequests'));
 app.use('/api/admin/blocked-images', require('./routes/adminBlockedImages'));

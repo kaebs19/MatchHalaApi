@@ -1,0 +1,74 @@
+// 💬 محادثة «فريق هلا» للمستخدم (utils/supportThread.js)
+// GET  /api/mobile/support/summary   ← { thread: { unread, lastMessage, lastMessageAt } | null } — لصفّ قائمة المحادثات
+// GET  /api/mobile/support           ← { messages (آخر 100)، unread } — لا يعلّمها مقروءة
+// POST /api/mobile/support/read      ← تصفير غير المقروء
+// POST /api/mobile/support/messages  { text } ← ردّ المستخدم (حدّ: رسالة كل 3ث، 30 في اليوم)
+
+const express = require('express');
+const router = express.Router();
+const { protect } = require('../../middleware/auth');
+const SupportThread = require('../../models/SupportThread');
+const support = require('../../utils/supportThread');
+
+const DAILY_MAX = 30;
+const MIN_GAP_MS = 3000;
+
+router.get('/support/summary', protect, async (req, res) => {
+    try {
+        res.json({ success: true, data: { thread: await support.summaryFor(req.user._id) } });
+    } catch (e) {
+        console.error('support/summary:', e.message);
+        res.status(500).json({ success: false, message: 'خطأ في السيرفر' });
+    }
+});
+
+router.get('/support', protect, async (req, res) => {
+    try {
+        const t = await SupportThread.findOne({ user: req.user._id }, { messages: { $slice: -100 }, unreadForUser: 1 }).lean();
+        res.json({
+            success: true,
+            data: {
+                messages: (t?.messages || []).map(support.publicMessage),
+                unread: t?.unreadForUser || 0,
+                textMax: support.USER_TEXT_MAX
+            }
+        });
+    } catch (e) {
+        console.error('support:', e.message);
+        res.status(500).json({ success: false, message: 'خطأ في السيرفر' });
+    }
+});
+
+router.post('/support/read', protect, async (req, res) => {
+    await SupportThread.updateOne({ user: req.user._id }, { $set: { unreadForUser: 0 } }).catch(() => {});
+    res.json({ success: true });
+});
+
+router.post('/support/messages', protect, async (req, res) => {
+    try {
+        const text = String(req.body?.text || '').trim();
+        if (!text) return res.status(400).json({ success: false, code: 'SUPPORT_TEXT_EMPTY', message: 'اكتب رسالتك' });
+        if (text.length > support.USER_TEXT_MAX) {
+            return res.status(400).json({ success: false, code: 'SUPPORT_TEXT_TOO_LONG', message: `الحدّ ${support.USER_TEXT_MAX} حرف` });
+        }
+        // ردّ المستخدم يكون على ما وصله من الفريق — لا محادثة تُفتح من الصفر
+        const t = await SupportThread.findOne({ user: req.user._id }, { messages: { $slice: -DAILY_MAX } }).lean();
+        if (!t) return res.status(404).json({ success: false, code: 'SUPPORT_NO_THREAD', message: 'لا توجد محادثة مع فريق هلا' });
+        const mine = (t.messages || []).filter(m => m.from === 'user');
+        const now = Date.now();
+        const last = mine[mine.length - 1];
+        if (last && now - new Date(last.createdAt).getTime() < MIN_GAP_MS) {
+            return res.status(429).json({ success: false, code: 'SUPPORT_TOO_FAST', message: 'انتظر قليلاً قبل الرسالة التالية' });
+        }
+        if (mine.filter(m => now - new Date(m.createdAt).getTime() < 86400000).length >= DAILY_MAX) {
+            return res.status(429).json({ success: false, code: 'SUPPORT_DAILY_LIMIT', message: 'وصلت حدّ الرسائل اليوم — سنردّ عليك قريباً' });
+        }
+        const saved = await support.postUserText(req.user._id, text);
+        res.status(201).json({ success: true, data: { message: support.publicMessage(saved) } });
+    } catch (e) {
+        console.error('support/messages:', e.message);
+        res.status(500).json({ success: false, message: 'خطأ في السيرفر' });
+    }
+});
+
+module.exports = router;

@@ -193,7 +193,14 @@ router.put('/bulk-status', protect, adminOnly, async (req, res) => {
 
         // إشعار المبلِّغين بنتيجة بلاغاتهم
         try {
-            const updatedReports = await Report.find({ _id: { $in: ids } }).select('reportedBy');
+            const updatedReports = await Report.find({ _id: { $in: ids } }).select('reportedBy reportedUser category');
+            // 💬 النتيجة في محادثة فريق هلا (بلا انتظار)
+            const supportThread = require('../utils/supportThread');
+            (async () => {
+                for (const r of updatedReports) {
+                    await supportThread.postReportUpdate(r, status === 'resolved' ? 'reviewed' : 'no_violation', { adminId: req.user._id });
+                }
+            })();
             const reporterIds = [...new Set(
                 updatedReports
                     .map(r => (r.reportedBy?._id || r.reportedBy)?.toString())
@@ -288,6 +295,8 @@ router.delete('/bulk-delete', protect, adminOnly, async (req, res) => {
 // @access  Private/Admin
 router.put('/resolve-all-pending', protect, adminOnly, async (req, res) => {
     try {
+        // 💬 لمحادثة فريق هلا: البلاغات المعلّقة قبل إغلاقها (أُغلقت بلا مراجعة فردية ← «reviewed» لا «لا مخالفة»)
+        const closing = await Report.find({ status: 'pending' }).select('reportedBy reportedUser category').lean();
         const result = await Report.updateMany(
             { status: 'pending' },
             {
@@ -299,6 +308,11 @@ router.put('/resolve-all-pending', protect, adminOnly, async (req, res) => {
                 }
             }
         );
+
+        const supportThread = require('../utils/supportThread');
+        (async () => {
+            for (const r of closing) await supportThread.postReportUpdate(r, 'reviewed', { adminId: req.user._id });
+        })();
 
         res.status(200).json({
             success: true,
@@ -470,7 +484,7 @@ router.get('/:id', protect, adminOnly, async (req, res) => {
 // @access  Private/Admin
 router.put('/:id/status', protect, adminOnly, async (req, res) => {
     try {
-        const { status, reviewNotes } = req.body;
+        const { status, reviewNotes, replyText } = req.body;
 
         const report = await Report.findById(req.params.id);
 
@@ -494,6 +508,13 @@ router.put('/:id/status', protect, adminOnly, async (req, res) => {
         }
 
         await report.save();
+
+        // 💬 النتيجة (+ ردّ المشرف الاختياري) في محادثة فريق هلا
+        if (status === 'resolved' || status === 'rejected') {
+            const kind = status === 'rejected' ? 'no_violation'
+                : (report.action && report.action !== 'none' ? 'resolved' : 'reviewed');
+            require('../utils/supportThread').postReportUpdate(report, kind, { note: replyText, adminId: req.user._id });
+        }
 
         res.status(200).json({
             success: true,
@@ -534,6 +555,9 @@ router.post('/:id/cancel', protect, adminOnly, async (req, res) => {
         report.resolvedBy = req.user._id;
         report.resolvedAt = new Date();
         await report.save();
+
+        // 💬 في محادثة فريق هلا — السبب إن كُتب يُرسل كما في الإشعار
+        require('../utils/supportThread').postReportUpdate(report, 'cancelled', { note: reason, adminId: req.user._id });
 
         // تنبيه المُبلِّغ (في حال البلاغ يعود لمستخدم موجود)
         try {
@@ -579,7 +603,7 @@ router.post('/:id/cancel', protect, adminOnly, async (req, res) => {
 // @access  Private/Admin
 router.put('/:id/action', protect, adminOnly, async (req, res) => {
     try {
-        const { action, reviewNotes } = req.body;
+        const { action, reviewNotes, replyText } = req.body;
 
         const report = await Report.findById(req.params.id)
             .populate('reportedUser')
@@ -667,6 +691,10 @@ router.put('/:id/action', protect, adminOnly, async (req, res) => {
         }
 
         await report.save();
+
+        // 💬 النتيجة (+ ردّ المشرف الاختياري) في محادثة فريق هلا — عامة بلا نوع العقوبة
+        require('../utils/supportThread').postReportUpdate(report, action === 'none' ? 'reviewed' : 'resolved',
+            { note: replyText, adminId: req.user._id });
 
         // إشعار المبلِّغ بنتيجة بلاغه
         try {

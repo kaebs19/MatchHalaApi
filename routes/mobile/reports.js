@@ -473,6 +473,9 @@ router.post('/reports', protect, uploadReportScreenshot.single('screenshot'), as
             // نكمل حتى لو فشل التعليق التلقائي
         }
 
+        // 💬 «استلمنا بلاغك» في محادثة فريق هلا (لا تنتظر)
+        require('../../utils/supportThread').postReportUpdate(report, 'received');
+
         res.status(201).json({
             success: true,
             message: 'تم إرسال البلاغ'
