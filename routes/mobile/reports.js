@@ -79,7 +79,8 @@ router.post('/reports', protect, uploadReportScreenshot.single('screenshot'), as
         }
 
         // التحقق من صحة السبب
-        const validReasons = ['spam', 'inappropriate', 'harassment', 'fake_profile', 'other'];
+        // fraud = «احتيال / طلب أموال» (زرّ «إبلاغ» في تنبيه طلب الأموال، utils/moneyRequest.js)
+        const validReasons = ['spam', 'inappropriate', 'harassment', 'fake_profile', 'fraud', 'other'];
         if (!validReasons.includes(reason)) {
             return res.status(400).json({
                 success: false,
@@ -268,6 +269,11 @@ router.post('/reports', protect, uploadReportScreenshot.single('screenshot'), as
         });
         await markStoryReported();
 
+        // 💸 بلاغ احتيال على من طلب أموالاً: بلاغان من شخصين خلال 7 أيام ← مراجعة + إيقاف 24س
+        if (reason === 'fraud') {
+            require('../../utils/moneyRequest').onFraudReport(reportedUser).catch(() => {});
+        }
+
         // إرسال إشعار للأدمن عند إنشاء بلاغ جديد
         try {
             // جلب جميع الأدمن
@@ -279,6 +285,7 @@ router.post('/reports', protect, uploadReportScreenshot.single('screenshot'), as
                 'inappropriate': 'محتوى غير لائق',
                 'harassment': 'تحرش',
                 'fake_profile': 'حساب مزيف',
+                'fraud': 'احتيال / طلب أموال',
                 'other': 'أخرى'
             };
 

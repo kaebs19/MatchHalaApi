@@ -19,8 +19,19 @@ const COPY = {
     textEn: 'This user tried to share external accounts, which can be a sign of a scam. Interacting with them is at your own responsibility. We block these accounts to protect you, not to restrict you.'
 };
 
+// 💸 طلب أموال (utils/moneyRequest.js): البطاقة نفسها (action واحد كي تُخفى عن المرسل في كل النسخ)
+//    بـ kind:'money' ونصّ آخر، و refMessageId = الرسالة المعنية (زرّ «إبلاغ» في النسخ الجديدة).
+const MONEY_COPY = {
+    titleAr: 'تنبيه: طلب أموال',
+    titleEn: 'Money request',
+    textAr: 'لا ترسل أموالاً أو بيانات بطاقتك لشخص لم تقابله. فريق هلا لا يطلب منك أي مبلغ أبداً. إن طلب منك المال فأبلغ عنه.',
+    textEn: 'Never send money or card details to someone you have not met. The Hala team never asks you for money. If they ask, report them.'
+};
+
 // يُرجع رسالة النظام المُنشأة، أو null (داخل فترة الهدوء / لا مستلمين)
-async function createExternalPromoNotice(conversationId, senderId, recipientIds) {
+// opts: { kind: 'money', refMessageId }
+async function createExternalPromoNotice(conversationId, senderId, recipientIds, opts = {}) {
+    const isMoney = opts.kind === 'money';
     const recipients = (recipientIds || []).map(String).filter(id => id !== String(senderId));
     if (recipients.length === 0) return null;
 
@@ -28,7 +39,7 @@ async function createExternalPromoNotice(conversationId, senderId, recipientIds)
         conversation: conversationId,
         sender: senderId,
         type: 'system',
-        content: { $regex: `"action":"${ACTION}"` },
+        content: { $regex: isMoney ? `"action":"${ACTION}".*"kind":"money"` : `"action":"${ACTION}"(?!.*"kind":"money")` },
         createdAt: { $gte: new Date(Date.now() - COOLDOWN_MS) }
     });
     if (recent) return null;
@@ -38,7 +49,9 @@ async function createExternalPromoNotice(conversationId, senderId, recipientIds)
         conversation: conversationId,
         sender: senderId,
         type: 'system',
-        content: JSON.stringify({ action: ACTION, forUser: recipients[0], ...COPY })
+        content: JSON.stringify(isMoney
+            ? { action: ACTION, forUser: recipients[0], kind: 'money', refMessageId: opts.refMessageId ? String(opts.refMessageId) : null, ...MONEY_COPY }
+            : { action: ACTION, forUser: recipients[0], ...COPY })
     });
 
     if (global.io) {
@@ -48,4 +61,4 @@ async function createExternalPromoNotice(conversationId, senderId, recipientIds)
     return message;
 }
 
-module.exports = { createExternalPromoNotice, ACTION, COPY };
+module.exports = { createExternalPromoNotice, ACTION, COPY, MONEY_COPY };

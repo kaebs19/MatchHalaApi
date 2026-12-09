@@ -32,6 +32,7 @@ const MaintenancePage = lazy(() => import('../pages/MaintenancePage'));
 const SensitiveContent = lazy(() => import('../pages/SensitiveContent'));
 const AuditLog = lazy(() => import('../pages/AuditLog'));
 const Blacklist = lazy(() => import('../pages/Blacklist'));
+const MoneyRequests = lazy(() => import('../pages/MoneyRequests'));
 
 import { getReportsStats, getAppealsStats, searchUsers, getNewcomersStats, getRemovalRequestsStats, getSupportThreads, getBlockedImagesStats, getStoriesAdminStats } from '../services/api';
 import { useToast } from '../components/Toast';
@@ -538,6 +539,8 @@ function MainLayout({ onLogout, user: initialUser }) {
                 return <PermanentBans onViewUserDetail={handleViewUserDetail} />;
             case 'blacklist':
                 return <Blacklist onViewUserDetail={handleViewUserDetail} />;
+            case 'money-requests':
+                return <MoneyRequests onViewUserDetail={handleViewUserDetail} />;
             case 'banned-words':
                 return <BannedWords onViewUserDetail={handleViewUserDetail} onViewConversation={handleViewConversation} />;
             case 'sensitive-content':

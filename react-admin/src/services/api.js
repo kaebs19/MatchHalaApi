@@ -787,6 +787,10 @@ export const editUserBio = async (userId, bio) => {
 export const getBlacklist = async (params = {}) => (await api.get('/users/blacklist/list', { params })).data;
 export const getUserBlacklist = async (userId) => (await api.get('/users/' + userId + '/blacklist')).data;
 export const addToBlacklist = async (userId, duration, reason) => (await api.post('/users/' + userId + '/blacklist', { duration, reason })).data;
+// 💸 طلبات الأموال
+export const getMoneyRequests = async (params = {}) => (await api.get('/admin/money-requests', { params })).data;
+export const getUserMoneyRequests = async (userId) => (await api.get('/admin/money-requests/user/' + userId)).data;
+export const reviewMoneyRequests = async (userId, result) => (await api.post('/admin/money-requests/user/' + userId + '/review', { result })).data;
 export const liftBlacklist = async (entryId, unsuspend = true) => (await api.delete('/users/blacklist/' + entryId, { params: { unsuspend: unsuspend ? '1' : '0' } })).data;
 
 // ============ Banned Devices APIs ============

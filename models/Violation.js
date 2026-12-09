@@ -27,6 +27,7 @@ const violationSchema = new mongoose.Schema({
             'spam',             // سبام
             'report',           // بلاغ من مستخدم تم قبوله
             'external_promo',   // ✅ ترويج خارجي (Snap/Insta/زنجي/واتس/رقم/...)
+            'money_request',    // 💸 طلب أموال من عدة أشخاص (utils/moneyRequest.js) — للمراجعة
             'other'
         ],
         required: true,

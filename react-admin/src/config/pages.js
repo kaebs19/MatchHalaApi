@@ -17,6 +17,7 @@ export const PAGES = {
     'banned-devices': { title: 'الأجهزة المحظورة', icon: '📵', nav: true, group: 'moderation', adminOnly: true },
     'permanent-bans': { title: 'الحسابات المحظورة دائماً', icon: '⛔', nav: true, group: 'moderation', adminOnly: true },
     blacklist: { title: 'القائمة السوداء', icon: '🏴', nav: true, group: 'moderation', adminOnly: true },
+    'money-requests': { title: 'طلبات الأموال', icon: '💸', nav: true, group: 'moderation', adminOnly: true },
     analytics: { title: 'التحليلات', icon: '🔍', nav: true, group: 'insights', adminOnly: true },
     stats: { title: 'الإحصائيات', icon: '📈', nav: true, group: 'insights', adminOnly: true },
     'banned-words': { title: 'الكلمات المحظورة', icon: '🚫', nav: true, group: 'moderation', adminOnly: true },

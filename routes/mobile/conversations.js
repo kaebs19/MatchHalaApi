@@ -37,7 +37,17 @@ async function filterInitialMessage(user, text, conversationId) {
             conversationId,
             originalText: content
         });
+        const { PAYMENT_CATEGORIES } = require('../../utils/moneyRequest');
+        if (promo.categories.some(c => PAYMENT_CATEGORIES.includes(c))) {
+            await flagInitialMoney(user, conversationId, content, 'block', promo.categories, promo.patterns);
+        }
         return promo.redacted;
+    }
+
+    // 💸 طلب أموال في أول رسالة (الدرجة 2): تصل كما هي + تنبيه المستلم + سجلّ للنمط
+    const mr = require('../../utils/moneyRequest').detectMoneyRequest(content);
+    if (mr.detected) {
+        await flagInitialMoney(user, conversationId, content, 'warn', mr.categories, mr.matched);
     }
 
     const banned = await checkBannedWords(content);
@@ -57,6 +67,22 @@ async function filterInitialMessage(user, text, conversationId) {
     }
     return banned.censoredText;
 }
+// 💸 طلب أموال في طلب محادثة — لا يرمي
+async function flagInitialMoney(user, conversationId, text, level, categories, matched) {
+    try {
+        const conv = await Conversation.findById(conversationId).select('participants').lean();
+        const recipient = (conv?.participants || []).map(String).find(id => id !== String(user._id)) || null;
+        await require('../../utils/externalPromoNotice').createExternalPromoNotice(
+            conversationId, user._id, conv?.participants || [], { kind: 'money' }
+        );
+        await require('../../utils/moneyRequest').recordMoneyRequest({
+            sender: user._id, recipient, conversationId, text, level, categories, matched, source: 'request'
+        });
+    } catch (err) {
+        console.error('⚠️ flagInitialMoney:', err.message);
+    }
+}
+
 const {
     conversationLimitMiddleware,
     outstandingFilter,

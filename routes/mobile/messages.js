@@ -356,6 +356,7 @@ router.post('/messages/send', protect, spamCheckMiddleware, async (req, res) => 
         let externalPromoCategories = [];
         let externalPromoViolation = null;
         let promo = { detected: false, redacted: content, categories: [], patterns: [] };
+        let moneyRequest = null;   // 💸 الدرجة 2 (utils/moneyRequest.js)
         if (type === 'text' && filterText) {
             // 1. ترويج خارجي — يُفحَص أولاً على النص الأصلي (قبل أي censoring)
             //    أولوية على banned words لأن الحسابات الخارجية تحتاج violation tracking منفصل
@@ -407,6 +408,12 @@ router.post('/messages/send', protect, spamCheckMiddleware, async (req, res) => 
                         });
                     }
                 }
+            }
+
+            // 💸 طلب أموال محتمل (الدرجة 2): الرسالة تصل كما هي، والمستلم وحده يرى تنبيهاً بعد الحفظ
+            if (!externalPromoDetected) {
+                const mr = require('../../utils/moneyRequest').detectMoneyRequest(filterText);
+                if (mr.detected) moneyRequest = mr;
             }
 
             // 3. Multi-Message Number Detection — كشف الأرقام المُقسَّمة على رسائل
@@ -853,17 +860,39 @@ router.post('/messages/send', protect, spamCheckMiddleware, async (req, res) => 
             }
         }
 
+        // 💸 بيانات دفع محجوبة (الدرجة 1) أو طلب أموال (الدرجة 2): تنبيه «طلب أموال» للمستلم + سجلّ للنمط
+        const { PAYMENT_CATEGORIES, recordMoneyRequest } = require('../../utils/moneyRequest');
+        const paymentBlocked = externalPromoDetected && externalPromoCategories.some(c => PAYMENT_CATEGORIES.includes(c));
+        const moneyKind = paymentBlocked || !!moneyRequest;
+
         // 🛡️ تنبيه أمان للطرف الآخر: حاول هذا المستخدم مشاركة حسابات خارجية (قد يكون احتيالاً)
-        if (externalPromoDetected) {
+        if (externalPromoDetected || moneyKind) {
             try {
                 await require('../../utils/externalPromoNotice').createExternalPromoNotice(
                     conversation._id,
                     req.user._id,
-                    conversation.participants.map(p => p._id)
+                    conversation.participants.map(p => p._id),
+                    moneyKind ? { kind: 'money', refMessageId: message._id } : {}
                 );
             } catch (noticeErr) {
                 console.error('⚠️ تنبيه الحسابات الخارجية للطرف الآخر فشل:', noticeErr.message);
             }
+        }
+        if (moneyKind) {
+            const recipient = conversation.participants
+                .map(p => String(p._id || p))
+                .find(id => id !== String(req.user._id)) || null;
+            recordMoneyRequest({
+                sender: req.user._id,
+                recipient,
+                conversationId: conversation._id,
+                messageId: message._id,
+                text: content,
+                level: paymentBlocked ? 'block' : 'warn',
+                categories: paymentBlocked ? externalPromoCategories : moneyRequest.categories,
+                matched: paymentBlocked ? (promo.patterns || []) : moneyRequest.matched,
+                source: 'message'
+            }).catch(() => {});
         }
 
         // ✅ تحذير عند اكتشاف ترويج خارجي (Snap/Insta/...) — sheet احترافي على iOS
@@ -897,7 +926,12 @@ router.post('/messages/send', protect, spamCheckMiddleware, async (req, res) => 
                 { title: 'انتبه للمحاولات', message: 'هذه المحاولة الثالثة. حسابات النصب تبدأ دائماً بطلب الانتقال خارج التطبيق، لذلك نوقف بدء المحادثات الجديدة عند التكرار.' },
                 { title: 'تبقّت محاولة واحدة', message: `المحاولة القادمة توقف بدء محادثات جديدة لمدة ${nextLock}. محادثاتك الحالية لن تتأثر.` }
             ];
-            const step = steps[Math.min(Math.max(v, 1), 4)];
+            const step = { ...steps[Math.min(Math.max(v, 1), 4)] };
+            // 💸 بيانات دفع: العنوان والسبب عن الحسابات البنكية لا «الحسابات الخارجية» (السلّم نفسه)
+            if (paymentBlocked && v <= 2) {
+                step.title = 'تنبيه: بيانات دفع';
+                step.message = 'لحماية مستخدمي هلا من النصب والاحتيال، تُحجب أرقام الحسابات البنكية ومحافظ العملات الرقمية تلقائياً، ولم تصل للطرف الآخر.';
+            }
 
             response.externalPromoBlocked = {
                 title: ev?.lockApplied

@@ -1,0 +1,15 @@
+.money-sep { width: 1px; background: var(--border-color, #ddd); margin: 0 4px; }
+.money-card { display: flex; flex-direction: column; gap: 0; }
+.money-row { align-items: flex-start; }
+.money-cats { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.money-cats span { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--bg-tertiary, #eee); color: var(--text-secondary, #555); }
+.money-sample { font-size: 13px; margin-top: 6px; padding: 6px 10px; border-radius: 10px; overflow-wrap: anywhere;
+  background: var(--bg-tertiary, #f3f3f3); color: var(--text-primary, #222); border-inline-start: 3px solid #f59e0b; }
+.money-sample.block { border-inline-start-color: #c62828; }
+.money-to { display: block; font-size: 11px; color: var(--text-secondary, #777); margin-bottom: 2px; }
+.money-actions { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.money-actions button { border: 1px solid var(--border-color, #ccc); background: transparent; color: var(--text-primary, #222);
+  border-radius: 10px; padding: 6px 12px; cursor: pointer; }
+.money-actions button.danger { border-color: #c62828; color: #c62828; }
+.money-thread { padding: 4px 12px 12px 68px; }
+@media (max-width: 600px) { .money-actions { flex-direction: row; width: 100%; } .money-thread { padding-inline-start: 12px; } }

@@ -337,6 +337,17 @@ function detectExternalPromotion(text) {
         }
     }
 
+    // Pass 6: بيانات دفع (آيبان، محفظة عملات رقمية) — على النص الأصلي وحده:
+    //         الأنماط المُطبَّعة بلا مسافات تصنع «محافظ» من جمل عادية.
+    const pay = require('./moneyRequest').paymentDetails(text);
+    if (pay.matched.length > 0) {
+        matched.push(...pay.matched.map(m => `[payment]${m}`));
+        pay.categories.forEach(c => categories.add(c));
+        if (redacted !== '***') {
+            for (const m of pay.matched) redacted = redacted.split(m).join('***');
+        }
+    }
+
     return {
         detected: matched.length > 0,
         redacted,
