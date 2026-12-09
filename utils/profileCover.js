@@ -25,8 +25,10 @@ function validatePreset(value) {
 function publicCover(stored, isPremium, toUrl = (u) => u) {
     if (!stored) return null;
     const preset = PRESET_SET.has(stored.preset) ? stored.preset : null;
+    // ✨ الحركة لهلا+ وحدها (تُسقط عند القراءة كالصورة)
+    const animated = !!(stored.animated && isPremium && preset);
     if (stored.photo && isPremium) return { photo: toUrl(stored.photo), preset };
-    return preset ? { preset } : null;
+    return preset ? (animated ? { preset, animated } : { preset }) : null;
 }
 
 module.exports = { PRESETS, validatePreset, publicCover };

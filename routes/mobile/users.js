@@ -690,7 +690,7 @@ router.get('/users/:id/profile', protect, async (req, res) => {
         }
 
         const user = await User.findById(id).select(
-            'name profileImage photos birthDate gender country bio interests prompts userStatus nameStyle avatarFrame profileCover isOnline lastLogin isPremium premiumExpiresAt verification vipBadge location blockedUsers isActive selfHidden.active bannedWords suspension hidden createdAt stats showDistance acceptingRequests premiumOnlyRequests privacySettings stealthMode showAge showCountry role'
+            'name profileImage photos birthDate gender country bio interests prompts userStatus nameStyle avatarFrame profileCover profileSong isOnline lastLogin isPremium premiumExpiresAt verification vipBadge location blockedUsers isActive selfHidden.active bannedWords suspension hidden createdAt stats showDistance acceptingRequests premiumOnlyRequests privacySettings stealthMode showAge showCountry role'
         ).lean();
 
         if (!user) {
@@ -830,7 +830,11 @@ router.get('/users/:id/profile', protect, async (req, res) => {
             avatarFrame: publicAvatarFrame(user.avatarFrame, user.isPremium),
             // 🖼️ الغلاف + 📊 الأرقام (تصميم الملف الجديد) — الأرقام عدد فقط، بلا أسماء
             profileCover: require('../../utils/profileCover').publicCover(user.profileCover, userIsPremiumValid, getFullUrl),
-            profileStats: await require('../../utils/profileStats').profileStats(user._id).catch(() => null),
+            // ⚠️ «إخفاء الأرقام» في الخصوصية — صاحب الملف يراها دائماً
+            profileStats: (isOwn || user.privacySettings?.showProfileStats !== false)
+                ? await require('../../utils/profileStats').profileStats(user._id).catch(() => null)
+                : null,
+            profileSong: require('../../utils/profileSong').publicSong(user.profileSong, userIsPremiumValid),
             isOnline: hidePresence ? false : user.isOnline,
             lastLogin: hidePresence ? null : user.lastLogin,
             isPremium: userIsPremiumValid,

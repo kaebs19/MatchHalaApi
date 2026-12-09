@@ -39,14 +39,18 @@ router.put('/profile-cover', protect, async (req, res) => {
     try {
         const { preset, error } = validatePreset(req.body?.preset);
         if (error) return res.status(error.httpStatus).json({ success: false, code: error.code, message: error.message });
+        const animated = req.body?.animated === true;
+        if (animated && !req.user.isPremium) {
+            return res.status(403).json({ success: false, code: 'COVER_PREMIUM_REQUIRED', message: 'الغلاف المتحرّك ميزة لمشتركي هلا+' });
+        }
         const me = await User.findById(req.user._id).select('profileCover').lean();
         if (preset) {
-            await User.updateOne({ _id: req.user._id }, { $set: { 'profileCover.preset': preset, 'profileCover.updatedAt': new Date() }, $unset: { 'profileCover.photo': 1 } });
+            await User.updateOne({ _id: req.user._id }, { $set: { 'profileCover.preset': preset, 'profileCover.animated': animated && !!preset, 'profileCover.updatedAt': new Date() }, $unset: { 'profileCover.photo': 1 } });
         } else {
             await User.updateOne({ _id: req.user._id }, { $unset: { profileCover: 1 } });
         }
         removeFile(me?.profileCover?.photo);
-        res.json({ success: true, data: { cover: preset ? { preset } : null } });
+        res.json({ success: true, data: { cover: preset ? (animated ? { preset, animated } : { preset }) : null } });
     } catch (err) {
         console.error('خطأ في حفظ الغلاف:', err);
         res.status(500).json({ success: false, message: 'فشل الحفظ' });

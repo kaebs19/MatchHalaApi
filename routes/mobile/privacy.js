@@ -118,6 +118,7 @@ router.get('/privacy/settings', protect, async (req, res) => {
             data: {
                 profileVisibility: user.privacySettings?.profileVisibility || 'public',
                 showLastSeen: user.privacySettings?.showLastSeen ?? true,
+                showProfileStats: user.privacySettings?.showProfileStats ?? true,
                 notificationSound: user.privacySettings?.notificationSound ?? true,
                 showDistance: user.showDistance ?? true,
                 showAge: user.showAge ?? true,
@@ -170,6 +171,22 @@ router.patch('/privacy/accepting-requests', protect, async (req, res) => {
         console.error('خطأ في تغيير إعداد استقبال الطلبات:', error);
         res.status(500).json({ success: false, message: 'فشل في تغيير الإعداد' });
     }
+});
+
+// @route   PATCH /api/mobile/privacy/profile-stats
+// @desc    📊 إظهار/إخفاء أرقام الملف (الأصدقاء والإعجابات) للآخرين
+// @access  Private
+router.patch('/privacy/profile-stats', protect, async (req, res) => {
+    const { showProfileStats } = req.body || {};
+    if (typeof showProfileStats !== 'boolean') {
+        return res.status(400).json({ success: false, message: 'القيمة مطلوبة (true/false)' });
+    }
+    await User.updateOne({ _id: req.user._id }, { $set: { 'privacySettings.showProfileStats': showProfileStats } });
+    res.json({
+        success: true,
+        message: showProfileStats ? 'أرقام ملفك ظاهرة للآخرين' : 'أخفينا أرقام ملفك عن الآخرين',
+        data: { showProfileStats }
+    });
 });
 
 // @route   PATCH /api/mobile/privacy/friend-requests

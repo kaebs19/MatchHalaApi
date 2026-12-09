@@ -147,7 +147,12 @@ const userSchema = new mongoose.Schema({
     avatarFrame: { type: String, default: undefined },
     // 🖼️ غلاف الملف (utils/profileCover.js): جاهز مجاني (معرّف خلفية) أو صورة لهلا+ — الصورة تُسقط عند القراءة لغير المشترك
     profileCover: {
-        type: new mongoose.Schema({ preset: String, photo: String, updatedAt: Date }, { _id: false }),
+        type: new mongoose.Schema({ preset: String, photo: String, animated: Boolean, updatedAt: Date }, { _id: false }),
+        default: undefined
+    },
+    // 🎵 أغنية الملف (utils/profileSong.js) — هلا+، بيانات iTunes Lookup وحدها
+    profileSong: {
+        type: new mongoose.Schema({ trackId: String, title: String, artist: String, artwork: String, preview: String, url: String, setAt: Date }, { _id: false }),
         default: undefined
     },
     // نوع التسجيل (app, google, apple, facebook)
@@ -228,6 +233,8 @@ const userSchema = new mongoose.Schema({
             enum: ['public', 'contacts', 'private'],
             default: 'public'
         },
+        // 📊 إظهار أرقام الملف (الأصدقاء والإعجابات) للآخرين
+        showProfileStats: { type: Boolean, default: true },
         // إخفاء آخر ظهور
         showLastSeen: {
             type: Boolean,
