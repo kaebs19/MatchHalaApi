@@ -791,7 +791,10 @@ router.post('/messages/send', protect, spamCheckMiddleware, async (req, res) => 
                     getBestUserImage(req.user),
                     req.user._id,
                     message._id,
-                    storyRef ? { data: { storyReply: '1', ...(storyRef.imageUrl ? { storyImage: storyRef.imageUrl } : {}) } } : {}
+                    {
+                        isText: type === 'text',
+                        ...(storyRef ? { data: { storyReply: '1', ...(storyRef.imageUrl ? { storyImage: storyRef.imageUrl } : {}) } } : {})
+                    }
                 );
             } else {
                 // ✅ المستلم متصل بالسوكِت → الرسالة وصلت جهازه عبر user:room فوراً.
@@ -1954,7 +1957,8 @@ router.post('/conversations/:conversationId/messages', protect, async (req, res)
                     conversationId,
                     getBestUserImage(req.user),
                     req.user._id,
-                    message._id
+                    message._id,
+                    { isText: type === 'text' }
                 );
             } else {
                 if (await markMessageDelivered(message._id, conversationId, req.user._id)) {
@@ -2622,7 +2626,8 @@ router.post('/messages/forward', protect, async (req, res) => {
                         targetConversationId,
                         getBestUserImage(req.user),
                         req.user._id,
-                        forwardedMessage._id
+                        forwardedMessage._id,
+                        { isText: originalMessage.type !== 'image' }
                     );
                 } catch (pushErr) {
                     console.error('Push error:', pushErr.message);

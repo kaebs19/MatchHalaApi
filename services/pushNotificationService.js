@@ -11,7 +11,7 @@ const {
 const User = require('../models/User');
 const Notification = require('../models/Notification');
 const { getTypeMeta, isChannelType, isAdminOnlyType } = require('../config/notificationCategories');
-const { resolveDelivery } = require('../config/notificationPreferences');
+const { resolveDelivery, messageBody } = require('../config/notificationPreferences');
 
 /**
  * تحديث pushHealth للمستخدم — fire-and-forget لتجنب تعطيل الـ flow الرئيسي
@@ -188,7 +188,11 @@ const sendNotificationToUser = async (userId, notification, data = {}, saveToDb 
         try { card = await buildProfileCard(user, data); } catch (cardErr) {
             console.error('⚠️ profile card failed:', cardErr.message);
         }
-        const result = await sendToDevice(pushToken, notification, {
+        // 🔒 ردّ «فريق هلا» كلام خاص أيضاً (قد يذكر بلاغاً) — كنصّ الرسائل
+        const shown = notifType === 'support_message'
+            ? { ...notification, body: messageBody(notification.body, user.notificationPreferences) }
+            : notification;
+        const result = await sendToDevice(pushToken, shown, {
             ...data,
             ...(card || {}),
             userId: userId.toString()
@@ -419,10 +423,15 @@ const sendNewMessageNotification = async (recipientId, senderName, messagePrevie
 
         // ملاحظة: فحص ساعات الهدوء (عدم الإزعاج) صار مركزياً في sendNotificationToUser
 
+        // 🔒 options.isText: كلام كتبه المرسل — لا يُرسل للجوال إلا لمن فعّل إظهاره
+        const body = options.isText
+            ? messageBody(messagePreview, user.notificationPreferences, { storyReply: options.data?.storyReply === '1' })
+            : messagePreview;
+
         const notification = {
             // options.title: إشعارات الألعاب تحمل عنواناً خاصاً (🎮 …) بدل اسم المرسل
             title: options.title || senderName,
-            body: messagePreview.length > 100 ? messagePreview.substring(0, 100) + '...' : messagePreview
+            body: body.length > 100 ? body.substring(0, 100) + '...' : body
         };
 
         // تحويل صورة المرسل لـ URL كامل

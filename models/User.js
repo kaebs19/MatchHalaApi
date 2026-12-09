@@ -279,6 +279,8 @@ const userSchema = new mongoose.Schema({
         invitations: { type: Boolean, default: true },
         // الرسائل الجديدة
         messages: { type: Boolean, default: true },
+        // نصّ الرسالة ظاهر في الإشعار (الافتراضي مخفيّ: «رسالة جديدة»)
+        messageText: { type: Boolean, default: false },
         // زيارة جديدة للملف الشخصي
         profileVisits: { type: Boolean, default: true },
         // تنبيهات التطبيق (إعلانات + بث + نظام)

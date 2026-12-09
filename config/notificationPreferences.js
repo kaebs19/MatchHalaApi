@@ -10,7 +10,7 @@ const DELIVERY = ['sound', 'quiet', 'off'];       // بصوت / بهدوء / إ�
 const SECTIONS = ['stories', 'likes', 'visits'];
 
 const BOOL_KEYS = [
-    'pushEnabled', 'invitations', 'messages', 'profileVisits', 'appAlerts',
+    'pushEnabled', 'invitations', 'messages', 'messageText', 'profileVisits', 'appAlerts',
     'storyReplies', 'storyScreenshots', 'friendStories', 'storyExpiryReminder',
     'matches', 'superLikes'
 ];
@@ -20,6 +20,7 @@ const DEFAULTS = {
     pushEnabled: true,
     invitations: true,
     messages: true,
+    messageText: false,   // نصّ الرسالة في الإشعار — مخفيّ افتراضياً («رسالة جديدة»)
     profileVisits: true,
     appAlerts: true,
     // 📸 القصص
@@ -74,6 +75,15 @@ function buildUpdate(body = {}) {
         updates['notificationPreferences.visits'] = body.profileVisits ? DEFAULTS.visits : 'off';
     }
     return updates;
+}
+
+/**
+ * نصّ إشعار الرسالة المكتوبة: النصّ نفسه لمن فعّل messageText، وإلا نصّ محايد.
+ * نوع الوسائط («📷 صورة») ليس كلاماً خاصاً فلا يمرّ من هنا.
+ */
+function messageBody(text, rawPrefs, { storyReply = false } = {}) {
+    if (rawPrefs?.messageText === true) return text;
+    return storyReply ? '↩️ ردّ على قصتك' : 'رسالة جديدة';
 }
 
 /**
@@ -142,4 +152,4 @@ function resolveDelivery(type, data = {}, rawPrefs = {}) {
     return { controlled: true, allowed: true, quiet, timeSensitive: !!rule.timeSensitive && !quiet };
 }
 
-module.exports = { DEFAULTS, LEVELS, DELIVERY, SECTIONS, withDefaults, buildUpdate, resolveDelivery };
+module.exports = { DEFAULTS, LEVELS, DELIVERY, SECTIONS, withDefaults, buildUpdate, resolveDelivery, messageBody };
