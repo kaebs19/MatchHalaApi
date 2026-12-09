@@ -77,7 +77,7 @@ router.post('/check-device-ban', async (req, res) => {
                 ...(vendorId ? [{ vendorId }] : [])
             ]
         })
-        .select('_id reason reasonDetails bannedBy createdAt deviceFingerprint keychainToken vendorId originalUserId until')
+        .select('_id reason reasonDetails bannedBy createdAt deviceFingerprint keychainToken vendorId originalUserId until blacklist')
         .populate('originalUserId', 'name email halaId profileImage createdAt suspension bannedWords');
 
         // ✅ نطلب إشارة واحدة فريدة (غير ضوضائية) على الأقل
@@ -146,6 +146,7 @@ router.post('/check-device-ban', async (req, res) => {
                 bannedAt: bannedDevice?.createdAt || null,
                 bannedBy: bannedDevice?.bannedBy || null,    // 'admin' | 'auto' | 'spam_system'
                 until: bannedDevice?.until ? new Date(bannedDevice.until).toISOString() : null,   // القائمة السوداء بمدة؛ null = دائم
+                blacklist: !!bannedDevice?.blacklist,   // ⛔ منع تسجيل (القائمة السوداء) لا حظر جهاز عادي — نصّ الشاشة يختلف
                 originalAccount,
                 canAppeal: !!bannedDevice
             }
