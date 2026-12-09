@@ -835,6 +835,8 @@ router.get('/users/:id/profile', protect, async (req, res) => {
                 ? await require('../../utils/profileStats').profileStats(user._id).catch(() => null)
                 : null,
             profileSong: require('../../utils/profileSong').publicSong(user.profileSong, userIsPremiumValid),
+            // 🤝 الأصدقاء المشتركون — لملف الآخرين فقط
+            mutualFriends: isOwn ? null : await require('../../utils/mutualFriends').mutualFriends(req.user._id, user._id, getFullUrl).catch(() => null),
             // ⏱️ «يردّ عادةً خلال…» — لا لمن يخفي حضوره
             replySpeed: hidePresence ? null : await require('../../utils/replySpeed').replySpeed(user._id).catch(() => null),
             isOnline: hidePresence ? false : user.isOnline,

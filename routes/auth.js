@@ -1701,6 +1701,44 @@ router.post('/upload-gallery-photo', protect, upload.single('galleryPhoto'), asy
     }
 });
 
+// @route   PUT /api/auth/gallery-photos/order  { photos: [روابط المعرض كما في /auth/me بالترتيب الجديد] }
+// @desc    🖼️ ترتيب صور المعرض بالسحب (٩ ديسمبر ٢٠٢٦). يعيد ترقيم order إلى 1…n ويرتّب المصفوفة نفسها
+//          (الملف يعرضها بترتيب المصفوفة والاكتشاف بـ order). الروابط لا الأرقام: order فيه تكرار وفجوات قديمة.
+//          ⚠️ يجب أن تطابق القائمة صور المعرض كلها — وإلا 409 (تغيّر المعرض من جهاز آخر) ولا شيء يُحفظ.
+router.put('/gallery-photos/order', protect, async (req, res) => {
+    try {
+        const wanted = Array.isArray(req.body?.photos) ? req.body.photos.map(String) : null;
+        if (!wanted || !wanted.length || wanted.length > 20) {
+            return res.status(400).json({ success: false, code: 'PHOTO_ORDER_INVALID', message: 'قائمة الصور غير صالحة' });
+        }
+        const user = await User.findById(req.user.id).select('photos');
+        if (!user) return res.status(404).json({ success: false, message: 'المستخدم غير موجود' });
+
+        const pathOf = (u) => { try { return decodeURIComponent(new URL(u, 'http://x').pathname); } catch { return u; } };
+        const photos = user.photos || [];
+        const used = new Set();
+        const next = [];
+        for (const url of wanted) {
+            const p = pathOf(url);
+            const idx = photos.findIndex((ph, i) => !used.has(i)
+                && ['medium', 'original', 'thumbnail'].some(k => ph[k] && pathOf(ph[k]) === p));
+            if (idx === -1) break;
+            used.add(idx);
+            next.push(photos[idx]);
+        }
+        if (next.length !== wanted.length || next.length !== photos.length) {
+            return res.status(409).json({ success: false, code: 'PHOTO_ORDER_STALE', message: 'تغيّر المعرض — أعد المحاولة' });
+        }
+        next.forEach((ph, i) => { ph.order = i + 1; });
+        user.photos = next;
+        await user.save();
+        res.json({ success: true, data: { photoOrders: next.map(ph => ph.order) } });
+    } catch (error) {
+        console.error('خطأ في ترتيب صور المعرض:', error);
+        res.status(500).json({ success: false, message: 'خطأ في السيرفر' });
+    }
+});
+
 // @route   DELETE /api/auth/gallery-photo/:order
 // @desc    حذف صورة من المعرض
 // @access  Private
