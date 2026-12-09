@@ -856,6 +856,17 @@ router.put('/notify-friends-online', auth, async (req, res) => {
     }
 });
 
+// 📊 Privacy: إظهار أرقام الملف (الأصدقاء والإعجابات) للآخرين
+router.put('/show-profile-stats', auth, async (req, res) => {
+    try {
+        const { enabled } = req.body;
+        await User.updateOne({ _id: req.user._id }, { $set: { 'privacySettings.showProfileStats': !!enabled } });
+        res.json({ success: true, data: { showProfileStats: !!enabled } });
+    } catch (error) {
+        res.status(500).json({ success: false, message: 'خطأ في الخادم' });
+    }
+});
+
 // ✅ Privacy: Premium-only requests
 router.put('/premium-only-requests', auth, async (req, res) => {
     try {
