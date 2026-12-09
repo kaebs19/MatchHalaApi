@@ -174,9 +174,14 @@ function Newcomers({ onViewUserDetail }) {
         {
             key: "reason",
             label: "السبب",
-            render: (row) => row.flaggedReason
-                ? <span className="nc-reason">{row.flaggedReason}</span>
-                : <span className="nc-muted">—</span>,
+            render: (row) => (
+                <>
+                    {row.needsReview && <span className="nc-badge nc-badge--red" title="خالف مجدداً بعد الرفع — لا يُعتمد تلقائياً">🚩 تكرّرت المخالفة</span>}{" "}
+                    {row.flaggedReason
+                        ? <span className="nc-reason">{row.flaggedReason}</span>
+                        : <span className="nc-muted">—</span>}
+                </>
+            ),
         },
         {
             key: "createdAt",

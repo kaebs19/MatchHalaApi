@@ -1009,6 +1009,7 @@ server.listen(PORT, () => {
         try {
             require('./utils/storySweeper').startStorySweeper();
             require('./utils/blacklist').startBlacklistSweeper();
+            require('./utils/newcomerReview').startNewcomerSweeper();
         } catch (e) {
             console.error('تعذّر بدء كنس القصص:', e.message);
         }

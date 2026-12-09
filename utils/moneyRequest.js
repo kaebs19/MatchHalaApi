@@ -135,10 +135,22 @@ async function recordMoneyRequest(ctx) {
             source: ctx.source || 'message'
         });
         Object.assign(out, await evaluatePattern(ctx.sender));
+        await strikeNewcomer(ctx.sender);
     } catch (err) {
         console.error('⚠️ moneyRequest.record:', err.message);
     }
     return out;
+}
+
+// الحساب الجديد (اليوم الأول): طلب أموال من شخصين مختلفين = إشارة قوية ← flagged (utils/newcomerReview.js)
+async function strikeNewcomer(senderId) {
+    const User = require('../models/User');
+    const u = await User.findById(senderId).select('createdAt newcomer.status').lean();
+    if (!u?.createdAt || u.newcomer?.status !== 'pending') return false;
+    const { REVIEW_WINDOW_MS, newcomerStrike } = require('./newcomerReview');
+    if (Date.now() - new Date(u.createdAt).getTime() > REVIEW_WINDOW_MS) return false;
+    if (await distinctRecipients(senderId, new Date(u.createdAt)) < 2) return false;
+    return newcomerStrike(senderId, { reason: 'طلب أموال من شخصين في اليوم الأول', strong: true });
 }
 
 async function distinctRecipients(senderId, since) {

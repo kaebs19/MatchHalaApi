@@ -650,8 +650,8 @@ const userSchema = new mongoose.Schema({
     // ✅ مراجعة المستخدم الجديد (newcomer review)
     // - الجديد يبدأ pending: ظهوره مخفّض في الاكتشاف خلال أول 24 ساعة.
     // - بعد 24 ساعة بلا مخالفة يُعتبر approved تلقائياً (يصبح ظهوره عادياً).
-    // - أي مخالفة تلقائية (كلمات محظورة / ترويج خارجي) خلال الفترة → flagged
-    //   فيُخفى من الاكتشاف للجميع ويظهر للمشرف للمراجعة.
+    // - مخالفتان خلال الفترة أو إشارة قوية → flagged فيُخفى 3 أيام ثم يُعتمد تلقائياً
+    //   إلا إن تكرّر (needsReview) — القواعد في utils/newcomerReview.js.
     newcomer: {
         status: {
             type: String,
@@ -661,7 +661,12 @@ const userSchema = new mongoose.Schema({
         reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
         reviewedAt: { type: Date, default: null },
         flaggedReason: { type: String, default: null },   // سبب الرفع التلقائي/اليدوي
-        flaggedAt: { type: Date, default: null }
+        flaggedAt: { type: Date, default: null },
+        // utils/newcomerReview.js: مخالفات اليوم الأول (الثانية ترفعه)، وتكرار بعد الرفع ← needsReview
+        strikes: { type: Number, default: 0 },
+        lastStrikeReason: { type: String, default: null },
+        needsReview: { type: Boolean, default: false },
+        autoApprovedAt: { type: Date, default: null }
     },
 
     // ✅ رصيد المكافآت (جواهر/نقاط) — يُمنح من السيرفر فقط (عجلة الحظ) لمنع الغش

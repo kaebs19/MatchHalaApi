@@ -631,7 +631,7 @@ function calculateRankScore(user, distanceKm) {
 }
 
 // مدة إخفاء الحساب الجديد المرفوع للمراجعة من الاكتشاف (انظر الفلتر في /cards)
-const FLAGGED_HIDE_DAYS = 3;
+const { FLAGGED_HIDE_DAYS } = require('../utils/newcomerReview');
 
 // @route   GET /api/swipes/cards
 // @desc    جلب بطاقات للسوايب مع خوارزمية ذكية (نشاط + عقوبات + مسافة + بروفايل)

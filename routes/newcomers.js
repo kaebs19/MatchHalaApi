@@ -9,11 +9,10 @@ const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
 const { protect, adminOnly } = require('../middleware/auth');
-const { REVIEW_WINDOW_MS } = require('../utils/newcomerReview');
+const { REVIEW_WINDOW_MS, FLAGGED_HIDE_DAYS } = require('../utils/newcomerReview');
 
 // 🗂️ أسباب الرفع — للتجميع والاعتماد الجماعي. الإخفاء من الاكتشاف FLAGGED_HIDE_DAYS أيام فقط (routes/swipes.js)،
-//    فـ«بحاجة لمراجعة» = المرفوع خلالها + pending؛ الأقدم يظهر أصلاً ويبقى في «مخالفات مرصودة» للسجلّ.
-const FLAGGED_HIDE_DAYS = 3;
+//    فـ«بحاجة لمراجعة» = المرفوع خلالها + من تكرّر بعد الرفع (needsReview) + pending؛ ومن لم يتكرّر يُعتمد تلقائياً.
 const REASON_GROUPS = {
     promo: { label: 'ترويج خارجي', re: /^ترويج خارجي/ },
     words: { label: 'كلمات محظورة', re: /^كلمات محظورة/ },
@@ -57,6 +56,7 @@ router.get('/', protect, adminOnly, async (req, res) => {
             filter = {
                 $or: [
                     { 'newcomer.status': 'flagged', 'newcomer.flaggedAt': { $gt: recentFlagCutoff() } },
+                    { 'newcomer.status': 'flagged', 'newcomer.needsReview': true },
                     { 'newcomer.status': 'pending', createdAt: { $gte: reviewCutoff } }
                 ]
             };
@@ -66,7 +66,7 @@ router.get('/', protect, adminOnly, async (req, res) => {
         const total = await User.countDocuments(filter);
         const users = await User.find(filter)
             .select('name email profileImage gender country bio createdAt newcomer bannedWords.violations externalPromo.violations verification.isVerified')
-            .sort({ 'newcomer.flaggedAt': -1, createdAt: -1 })
+            .sort({ 'newcomer.needsReview': -1, 'newcomer.flaggedAt': -1, createdAt: -1 })
             .skip((pageNum - 1) * limitNum)
             .limit(limitNum)
             .lean();
@@ -83,6 +83,8 @@ router.get('/', protect, adminOnly, async (req, res) => {
             status: u.newcomer?.status || 'pending',
             flaggedReason: u.newcomer?.flaggedReason || null,
             flaggedAt: u.newcomer?.flaggedAt || null,
+            needsReview: !!u.newcomer?.needsReview,
+            strikes: u.newcomer?.strikes || 0,
             isVerified: u.verification?.isVerified || false,
             bannedWordViolations: u.bannedWords?.violations || 0,
             externalPromoViolations: u.externalPromo?.violations || 0
@@ -99,12 +101,13 @@ router.get('/', protect, adminOnly, async (req, res) => {
 router.get('/stats', protect, adminOnly, async (req, res) => {
     try {
         const reviewCutoff = new Date(Date.now() - REVIEW_WINDOW_MS);
-        const [flagged, flaggedRecent, pending] = await Promise.all([
+        const [flagged, flaggedRecent, repeat, pending] = await Promise.all([
             User.countDocuments({ 'newcomer.status': 'flagged' }),
-            User.countDocuments({ 'newcomer.status': 'flagged', 'newcomer.flaggedAt': { $gt: recentFlagCutoff() } }),
+            User.countDocuments({ 'newcomer.status': 'flagged', $or: [{ 'newcomer.flaggedAt': { $gt: recentFlagCutoff() } }, { 'newcomer.needsReview': true }] }),
+            User.countDocuments({ 'newcomer.status': 'flagged', 'newcomer.needsReview': true }),
             User.countDocuments({ 'newcomer.status': 'pending', createdAt: { $gte: reviewCutoff } })
         ]);
-        res.json({ success: true, data: { flagged, flaggedRecent, pending, needsReview: flaggedRecent + pending, hideDays: FLAGGED_HIDE_DAYS } });
+        res.json({ success: true, data: { flagged, flaggedRecent, repeat, pending, needsReview: flaggedRecent + pending, hideDays: FLAGGED_HIDE_DAYS } });
     } catch (error) {
         console.error('خطأ في إحصاءات الجدد:', error);
         res.status(500).json({ success: false, message: 'خطأ في السيرفر' });
@@ -173,6 +176,7 @@ router.post('/:id/approve', protect, adminOnly, async (req, res) => {
                 'newcomer.reviewedBy': req.user._id,
                 'newcomer.reviewedAt': new Date(),
                 'newcomer.flaggedReason': null,
+                'newcomer.needsReview': false,
                 // ✅ رفع إخفاء الاكتشاف إن كان مخفياً بسبب الرفع التلقائي
                 'hidden.isHidden': false
             },
@@ -199,6 +203,7 @@ router.post('/:id/reject', protect, adminOnly, async (req, res) => {
                 'newcomer.reviewedAt': new Date(),
                 'newcomer.flaggedReason': reason || 'رُفض بعد مراجعة المشرف',
                 'newcomer.flaggedAt': new Date(),
+                'newcomer.needsReview': false,
                 // ✅ إخفاء دائم من الاكتشاف
                 'hidden.isHidden': true,
                 'hidden.hiddenAt': new Date(),
