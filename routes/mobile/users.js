@@ -835,6 +835,8 @@ router.get('/users/:id/profile', protect, async (req, res) => {
                 ? await require('../../utils/profileStats').profileStats(user._id).catch(() => null)
                 : null,
             profileSong: require('../../utils/profileSong').publicSong(user.profileSong, userIsPremiumValid),
+            // ⏱️ «يردّ عادةً خلال…» — لا لمن يخفي حضوره
+            replySpeed: hidePresence ? null : await require('../../utils/replySpeed').replySpeed(user._id).catch(() => null),
             isOnline: hidePresence ? false : user.isOnline,
             lastLogin: hidePresence ? null : user.lastLogin,
             isPremium: userIsPremiumValid,
