@@ -690,7 +690,7 @@ router.get('/users/:id/profile', protect, async (req, res) => {
         }
 
         const user = await User.findById(id).select(
-            'name profileImage photos birthDate gender country bio interests prompts userStatus nameStyle avatarFrame isOnline lastLogin isPremium premiumExpiresAt verification vipBadge location blockedUsers isActive selfHidden.active bannedWords suspension hidden createdAt stats showDistance acceptingRequests premiumOnlyRequests privacySettings stealthMode showAge showCountry role'
+            'name profileImage photos birthDate gender country bio interests prompts userStatus nameStyle avatarFrame profileCover isOnline lastLogin isPremium premiumExpiresAt verification vipBadge location blockedUsers isActive selfHidden.active bannedWords suspension hidden createdAt stats showDistance acceptingRequests premiumOnlyRequests privacySettings stealthMode showAge showCountry role'
         ).lean();
 
         if (!user) {
@@ -828,6 +828,9 @@ router.get('/users/:id/profile', protect, async (req, res) => {
             userStatus: require('../../utils/userStatus').publicStatus(user.userStatus),
             nameStyle: require('../../utils/nameStyle').publicNameStyle(user.nameStyle, user.isPremium),
             avatarFrame: publicAvatarFrame(user.avatarFrame, user.isPremium),
+            // 🖼️ الغلاف + 📊 الأرقام (تصميم الملف الجديد) — الأرقام عدد فقط، بلا أسماء
+            profileCover: require('../../utils/profileCover').publicCover(user.profileCover, userIsPremiumValid, getFullUrl),
+            profileStats: await require('../../utils/profileStats').profileStats(user._id).catch(() => null),
             isOnline: hidePresence ? false : user.isOnline,
             lastLogin: hidePresence ? null : user.lastLogin,
             isPremium: userIsPremiumValid,

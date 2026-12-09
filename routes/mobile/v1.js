@@ -6,6 +6,7 @@ router.use('/', require('./profilePrompts'));
 router.use('/', require('./userStatus'));
 router.use('/', require('./nameStyle'));
 router.use('/', require('./avatarFrame'));
+router.use('/', require('./profileCover'));
 router.use('/', require('./users'));
 router.use('/', require('./privacy'));
 router.use('/', require('./premium'));

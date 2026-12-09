@@ -6,7 +6,7 @@ const mongoose = require('mongoose');
 
 const blockedImageSchema = new mongoose.Schema({
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    source: { type: String, enum: ['story', 'profile', 'gallery'], required: true },
+    source: { type: String, enum: ['story', 'profile', 'gallery', 'cover'], required: true },
     file: { type: String, default: null },
     scores: {
         porn: Number, hentai: Number, sexy: Number, neutral: Number, drawing: Number

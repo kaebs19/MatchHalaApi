@@ -145,6 +145,11 @@ const userSchema = new mongoose.Schema({
     },
     // 🖼️ إطار الصورة (utils/avatarFrame.js): معرّف — إطارات هلا+ تُسقط عند القراءة لغير المشترك
     avatarFrame: { type: String, default: undefined },
+    // 🖼️ غلاف الملف (utils/profileCover.js): جاهز مجاني (معرّف خلفية) أو صورة لهلا+ — الصورة تُسقط عند القراءة لغير المشترك
+    profileCover: {
+        type: new mongoose.Schema({ preset: String, photo: String, updatedAt: Date }, { _id: false }),
+        default: undefined
+    },
     // نوع التسجيل (app, google, apple, facebook)
     authProvider: {
         type: String,
