@@ -78,15 +78,15 @@ test('الأصدقاء المشتركون وترتيب الصور', { skip: !has
         const lonely = await mk('lonely');
         assert.equal((await profile(onlyMine, lonely)).mutualFriends, null, 'لا مشترك ← null');
 
-        // 🖼️ ترتيب المعرض: order قديم مكرّر (0,0,5)
+        // 🖼️ ترتيب المعرض: order فيه فجوات، وصورة order:0 (الرئيسية عند التطبيق) تبقى أولاً
         const ph = (n, order) => ({ original: `/uploads/original/${n}.jpg`, medium: `/uploads/medium/${n}.jpg`, thumbnail: `/uploads/thumb/${n}.jpg`, order });
-        await User.updateOne({ _id: me }, { $set: { photos: [ph('x', 0), ph('y', 0), ph('z', 5)] } });
+        await User.updateOne({ _id: me }, { $set: { photos: [ph('m', 0), ph('x', 3), ph('y', 7), ph('z', 9)] } });
         const host = 'https://matchhala.chathala.com';
         const ok = await call('PUT', '/auth/gallery-photos/order', { user: me, json: { photos: [`${host}/uploads/medium/z.jpg`, `${host}/uploads/medium/x.jpg`, `${host}/uploads/medium/y.jpg`] } });
         assert.equal(ok.status, 200);
         assert.deepEqual(ok.body.data.photoOrders, [1, 2, 3]);
         let saved = (await User.findById(me).lean()).photos;
-        assert.deepEqual(saved.map(s => [s.medium, s.order]), [['/uploads/medium/z.jpg', 1], ['/uploads/medium/x.jpg', 2], ['/uploads/medium/y.jpg', 3]]);
+        assert.deepEqual(saved.map(s => [s.medium, s.order]), [['/uploads/medium/m.jpg', 0], ['/uploads/medium/z.jpg', 1], ['/uploads/medium/x.jpg', 2], ['/uploads/medium/y.jpg', 3]]);
 
         // ناقصة / مكرّرة / غريبة ← 409 بلا تغيير
         for (const list of [['/uploads/medium/x.jpg'], ['/uploads/medium/x.jpg', '/uploads/medium/x.jpg', '/uploads/medium/y.jpg'], ['/uploads/medium/x.jpg', '/uploads/medium/y.jpg', '/uploads/medium/nope.jpg']]) {
@@ -95,11 +95,11 @@ test('الأصدقاء المشتركون وترتيب الصور', { skip: !has
         }
         assert.equal((await call('PUT', '/auth/gallery-photos/order', { user: me, json: { photos: [] } })).status, 400);
         saved = (await User.findById(me).lean()).photos;
-        assert.equal(saved[0].medium, '/uploads/medium/z.jpg', 'لم يتغيّر');
+        assert.equal(saved[1].medium, '/uploads/medium/z.jpg', 'لم يتغيّر');
 
-        // بعد الترتيب يُحذف بأي order (كان 0 يُرفض)
+        // الحذف بعد الترتيب بالـ order الجديد
         assert.equal((await call('DELETE', '/auth/gallery-photo/2', { user: me })).status, 200);
-        assert.deepEqual((await User.findById(me).lean()).photos.map(s => s.medium), ['/uploads/medium/z.jpg', '/uploads/medium/y.jpg']);
+        assert.deepEqual((await User.findById(me).lean()).photos.map(s => s.medium), ['/uploads/medium/m.jpg', '/uploads/medium/z.jpg', '/uploads/medium/y.jpg']);
     } finally {
         server?.close();
         await mongoose.disconnect().catch(() => {});

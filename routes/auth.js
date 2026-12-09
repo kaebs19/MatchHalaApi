@@ -1705,6 +1705,7 @@ router.post('/upload-gallery-photo', protect, upload.single('galleryPhoto'), asy
 // @desc    🖼️ ترتيب صور المعرض بالسحب (٩ ديسمبر ٢٠٢٦). يعيد ترقيم order إلى 1…n ويرتّب المصفوفة نفسها
 //          (الملف يعرضها بترتيب المصفوفة والاكتشاف بـ order). الروابط لا الأرقام: order فيه تكرار وفجوات قديمة.
 //          ⚠️ يجب أن تطابق القائمة صور المعرض كلها — وإلا 409 (تغيّر المعرض من جهاز آخر) ولا شيء يُحفظ.
+//          ما order فيه ليس عدداً > 0 لا يعرضه التطبيق في المعرض (يعدّه الرئيسية) — يبقى أولاً كما هو.
 router.put('/gallery-photos/order', protect, async (req, res) => {
     try {
         const wanted = Array.isArray(req.body?.photos) ? req.body.photos.map(String) : null;
@@ -1715,7 +1716,10 @@ router.put('/gallery-photos/order', protect, async (req, res) => {
         if (!user) return res.status(404).json({ success: false, message: 'المستخدم غير موجود' });
 
         const pathOf = (u) => { try { return decodeURIComponent(new URL(u, 'http://x').pathname); } catch { return u; } };
-        const photos = user.photos || [];
+        const all = user.photos || [];
+        const isGallery = (ph) => Number.isInteger(ph.order) && ph.order > 0;
+        const fixed = all.filter(ph => !isGallery(ph));
+        const photos = all.filter(isGallery);
         const used = new Set();
         const next = [];
         for (const url of wanted) {
@@ -1730,7 +1734,7 @@ router.put('/gallery-photos/order', protect, async (req, res) => {
             return res.status(409).json({ success: false, code: 'PHOTO_ORDER_STALE', message: 'تغيّر المعرض — أعد المحاولة' });
         }
         next.forEach((ph, i) => { ph.order = i + 1; });
-        user.photos = next;
+        user.photos = [...fixed, ...next];
         await user.save();
         res.json({ success: true, data: { photoOrders: next.map(ph => ph.order) } });
     } catch (error) {
