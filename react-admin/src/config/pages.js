@@ -8,7 +8,7 @@ export const PAGES = {
     'premium-users': { title: 'المشتركون', icon: '💎', parent: 'users', adminOnly: true },
     conversations: { title: 'المحادثات', icon: '💬', nav: true, group: 'people', adminOnly: true },
     reports: { title: 'البلاغات', icon: '⚠️', nav: true, group: 'moderation', adminOnly: true, badge: 'reports' },
-    support: { title: 'فريق هلا', icon: '💬', nav: true, group: 'moderation', adminOnly: true, badge: 'support' },
+    support: { title: 'مركز البلاغات', icon: '💬', nav: true, group: 'moderation', adminOnly: true, badge: 'support' },
     appeals: { title: 'المراجعات', icon: '📋', nav: true, group: 'moderation', adminOnly: true, badge: 'appeals' },
     newcomers: { title: 'الحسابات الجديدة', icon: '🆕', nav: true, group: 'people', adminOnly: true, badge: 'newcomers' },
     'removal-requests': { title: 'طلبات الإزالة', icon: '🧹', nav: true, group: 'moderation', adminOnly: true, badge: 'removal-requests' },

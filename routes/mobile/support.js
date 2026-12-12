@@ -53,7 +53,7 @@ router.post('/support/messages', protect, async (req, res) => {
         }
         // ردّ المستخدم يكون على ما وصله من الفريق — لا محادثة تُفتح من الصفر
         const t = await SupportThread.findOne({ user: req.user._id }, { messages: { $slice: -DAILY_MAX } }).lean();
-        if (!t) return res.status(404).json({ success: false, code: 'SUPPORT_NO_THREAD', message: 'لا توجد محادثة مع فريق هلا' });
+        if (!t) return res.status(404).json({ success: false, code: 'SUPPORT_NO_THREAD', message: 'لا توجد محادثة في مركز البلاغات' });
         const mine = (t.messages || []).filter(m => m.from === 'user');
         const now = Date.now();
         const last = mine[mine.length - 1];

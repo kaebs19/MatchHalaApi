@@ -139,7 +139,7 @@ async function postTeamText(userId, text, { adminId = null, reportId = null } = 
     try {
         const push = require('../services/pushNotificationService');
         await push.sendNotificationToUser(String(userId), {
-            title: 'فريق هلا',
+            title: 'مركز البلاغات',
             body: clean.length > 120 ? clean.slice(0, 117) + '…' : clean
         }, { type: 'support_message' }, false);
     } catch (_) {}
@@ -183,7 +183,7 @@ async function postNotice(userId, kind, text, { push = false } = {}) {
         if (push) {
             const pushSvc = require('../services/pushNotificationService');
             await pushSvc.sendNotificationToUser(String(userId), {
-                title: 'فريق هلا', body: text.length > 120 ? text.slice(0, 117) + '…' : text
+                title: 'مركز البلاغات', body: text.length > 120 ? text.slice(0, 117) + '…' : text
             }, { type: 'support_message' }, false);
         }
         return saved;

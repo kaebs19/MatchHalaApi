@@ -159,7 +159,7 @@ function SupportInbox({ onViewUserDetail, onCountChange }) {
                                 value={text}
                                 maxLength={2000}
                                 rows={2}
-                                placeholder="ردّ باسم «فريق هلا» — يصله إشعار"
+                                placeholder="ردّ في «مركز البلاغات» — يصله إشعار"
                                 onChange={(e) => setText(e.target.value)}
                                 onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e); }}
                             />

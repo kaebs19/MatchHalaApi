@@ -847,7 +847,7 @@ function Reports({ onViewUserDetail, onViewConversation }) {
                                 value={replyText}
                                 maxLength={2000}
                                 rows={2}
-                                placeholder="يصله في محادثة «فريق هلا» مع النتيجة. لا تذكر نوع العقوبة."
+                                placeholder="يصله في «مركز البلاغات» مع النتيجة. لا تذكر نوع العقوبة."
                                 onChange={(e) => setReplyText(e.target.value)}
                             />
                         </div>
