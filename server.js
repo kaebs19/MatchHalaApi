@@ -358,6 +358,9 @@ app.get('/api/health', (req, res) => {
 const { versionCheck } = require('./middleware/versionCheck');
 const { apiVersion } = require('./middleware/apiVersion');
 
+// 🙈 «آخر ظهور» الأقدم من ساعة لا يصل لغير المشرف (middleware/lastSeenPrivacy.js) — قبل كل المسارات
+app.use('/api', require('./middleware/lastSeenPrivacy').lastSeenPrivacy);
+
 // فحص الإصدار على كل طلبات التطبيق (مع وبدون version prefix)
 app.use('/api/mobile', versionCheck);
 app.use('/api/v1/mobile', versionCheck);
