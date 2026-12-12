@@ -92,7 +92,7 @@ const appealSchema = new mongoose.Schema({
     unreadForAdmin: { type: Number, default: 0 },
     actionType: {
         type: String,
-        enum: ['suspension', 'ban', 'device_ban', 'restriction'],
+        enum: ['suspension', 'ban', 'device_ban', 'restriction', 'warning', 'hide'],
         required: [true, 'نوع الإجراء المستأنف مطلوب']
     },
     suspensionLevel: {
