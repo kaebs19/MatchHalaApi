@@ -2,7 +2,8 @@
 //
 //   online  = سوكت التطبيق في الواجهة (غرفة fg:<id>، utils/socketPresence)
 //   away    = سوكت متصل والتطبيق في الخلفية (app:state {active:false})
-//   offline = لا سوكت — والتطبيق يعرض «بعيد» لمن ظهر خلال ساعة، ثم «آخر ظهور»
+//   offline = لا سوكت
+//   + `seen` (١٨ ديسمبر): hour/day/older — التطبيق الجديد: أخضر لمن اتصل أو ظهر خلال ساعة، أصفر خلال يوم، أحمر بعده
 //
 // الحالة الحيّة في Redis (hash واحد مشترك بين نسخ PM2)، لأن الفحص بـ fetchSockets لكل مستخدم
 // في قائمة من 200 محادثة مكلف. المدخل يُمسح عند الانقطاع النهائي، والقراءة تشترط isOnline
@@ -67,9 +68,31 @@ async function publicPresence(users) {
         const id = String(u._id);
         // isOnline في القاعدة بلا مدخل في Redis (نسخة قديمة/Redis غائب) = متصل كالسابق
         const state = u.isOnline ? (live.get(id) || 'online') : 'offline';
-        result[id] = { state, lastSeen: u.lastLogin ? new Date(u.lastLogin).toISOString() : null };
+        result[id] = {
+            state,
+            lastSeen: u.lastLogin ? new Date(u.lastLogin).toISOString() : null,
+            seen: seenBucket(u.isOnline, u.lastLogin),
+        };
     }
     return result;
 }
 
-module.exports = { hidesPresence, setState, getStates, publicPresence, PRESENCE_SELECT: 'isOnline lastLogin stealthMode privacySettings.showLastSeen' };
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+/**
+ * 🟢🟡🔴 درجة النشاط بلا وقت دقيق (طلب المالك ١٨ ديسمبر): أخضر خلال ساعة، أصفر خلال يوم، أحمر بعده.
+ * ⚠️ lastSeen الأقدم من ساعة يُمسح لغير المشرف (middleware/lastSeenPrivacy) — فالتطبيق لا يعرف
+ *    الفرق بين «قبل ساعتين» و«قبل أسبوع» إلا بهذه الدرجة. النسخ القديمة تتجاهلها.
+ * @returns {'hour'|'day'|'older'|null}
+ */
+function seenBucket(isOnline, lastLogin, now = Date.now()) {
+    if (isOnline) return 'hour';
+    if (!lastLogin) return null;
+    const ago = now - new Date(lastLogin).getTime();
+    if (ago < HOUR_MS) return 'hour';
+    if (ago < DAY_MS) return 'day';
+    return 'older';
+}
+
+module.exports = { hidesPresence, setState, getStates, publicPresence, seenBucket, PRESENCE_SELECT: 'isOnline lastLogin stealthMode privacySettings.showLastSeen' };

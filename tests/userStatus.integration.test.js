@@ -117,6 +117,18 @@ test('حالة المستخدم', { skip: !hasMongod && 'mongod غير متوف�
     batch = await call('POST', '/statuses', { user: me, json: { userIds: [other] } });
     assert.equal(batch.body.data.presence[String(other)].state, 'offline', 'isOnline في القاعدة يحكم المدخل العالق');
     assert.ok(batch.body.data.presence[String(other)].lastSeen);
+    // 🟢🟡🔴 درجة النشاط بلا وقت دقيق: خلال ساعة / خلال يوم / أقدم
+    assert.equal(batch.body.data.presence[String(other)].seen, 'hour');
+    await User.updateOne({ _id: other }, { $set: { lastLogin: new Date(Date.now() - 3 * 3600e3) } });
+    batch = await call('POST', '/statuses', { user: me, json: { userIds: [other] } });
+    assert.equal(batch.body.data.presence[String(other)].seen, 'day', 'قبل 3 ساعات');
+    await User.updateOne({ _id: other }, { $set: { lastLogin: new Date(Date.now() - 3 * 86400e3) } });
+    batch = await call('POST', '/statuses', { user: me, json: { userIds: [other] } });
+    assert.equal(batch.body.data.presence[String(other)].seen, 'older', 'قبل 3 أيام');
+    await User.updateOne({ _id: other }, { $set: { isOnline: true } });
+    batch = await call('POST', '/statuses', { user: me, json: { userIds: [other] } });
+    assert.equal(batch.body.data.presence[String(other)].seen, 'hour', 'المتصل خلال ساعة دائماً');
+    await User.updateOne({ _id: other }, { $set: { isOnline: false, lastLogin: new Date() } });
     await User.updateOne({ _id: other }, { $set: { isOnline: true, 'privacySettings.showLastSeen': false } });
     batch = await call('POST', '/statuses', { user: me, json: { userIds: [other] } });
     assert.equal(batch.body.data.presence[String(other)], undefined, 'أخفى آخر ظهور');
