@@ -12,7 +12,7 @@ import './MoneyRequests.css';
 //   3 أشخاص خلال 7 أيام ← «🚩 يحتاج مراجعة» + إيقاف 24س للحساب الأحدث من 14 يوماً.
 const CAT_AR = {
     iban: 'آيبان', crypto_wallet: 'محفظة رقمية', ask_money: 'طلب مبلغ', bank_account: 'رقم حساب',
-    payment_app: 'وسيلة تحويل', gift_card: 'بطاقة هدايا', phone: 'رقم'
+    payment_app: 'وسيلة تحويل', gift_card: 'بطاقة هدايا', paid_offer: 'عرض بمقابل', phone: 'رقم'
 };
 const SOURCE_AR = { message: 'رسالة', request: 'طلب محادثة' };
 const DAYS = [[1, 'يوم'], [7, '7 أيام'], [30, '30 يوماً']];

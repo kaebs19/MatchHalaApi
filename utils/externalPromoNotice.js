@@ -24,8 +24,8 @@ const COPY = {
 const MONEY_COPY = {
     titleAr: 'تنبيه: طلب أموال',
     titleEn: 'Money request',
-    textAr: 'لا ترسل أموالاً أو بيانات بطاقتك لشخص لم تقابله. فريق هلا لا يطلب منك أي مبلغ أبداً. إن طلب منك المال فأبلغ عنه.',
-    textEn: 'Never send money or card details to someone you have not met. The Hala team never asks you for money. If they ask, report them.'
+    textAr: 'لا ترسل أموالاً أو بيانات بطاقتك لشخص لم تقابله، ولا تدفع مقدّماً مقابل عرض أو خدمة. فريق هلا لا يطلب منك أي مبلغ أبداً.',
+    textEn: 'Never send money or card details to someone you have not met, and never pay upfront for an offer or service. The Hala team never asks you for money.'
 };
 
 // يُرجع رسالة النظام المُنشأة، أو null (داخل فترة الهدوء / لا مستلمين)
