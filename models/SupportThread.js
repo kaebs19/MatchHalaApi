@@ -22,6 +22,13 @@ const supportMessageSchema = new mongoose.Schema({
         reportedName: String
     },
     admin: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    // 🖼️ صورة مرفقة (١٨ ديسمبر) — الملف في private/support-images، والرابط موقَّع (utils/supportImages.js)
+    //    text = التعليق (قد يكون فارغاً)
+    image: {
+        file: String,
+        width: Number,
+        height: Number
+    },
     // ⚖️ للمخالف (kind: penalty): مستوى التصعيد ونوعه وموعد انتهائه — زرّ «اعتراض» في التطبيق
     penalty: {
         level: Number,
@@ -36,7 +43,11 @@ const supportThreadSchema = new mongoose.Schema({
     messages: { type: [supportMessageSchema], default: [] },
     unreadForUser: { type: Number, default: 0 },
     unreadForTeam: { type: Number, default: 0 },
-    lastMessageAt: { type: Date, default: Date.now, index: true }
+    lastMessageAt: { type: Date, default: Date.now, index: true },
+    // 🗑️ «حذف المحادثة» من قائمة المستخدم: يرى ما بعده فقط، والمشرف يرى كل شيء (السجلّ للإشراف)
+    userClearedAt: { type: Date, default: null },
+    // حساب محذوف ← يختفي من «مركز البلاغات» في اللوحة (cleanupDeletedUser، أو عند اكتشافه في القائمة)
+    userDeleted: { type: Boolean, default: false }
 }, { timestamps: true });
 
 supportThreadSchema.index({ unreadForTeam: -1, lastMessageAt: -1 });

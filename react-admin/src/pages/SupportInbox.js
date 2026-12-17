@@ -1,5 +1,7 @@
 // 💬 «فريق هلا» — محادثة واحدة لكل مستخدم: استلام بلاغاته ونتائجها العامة وردود المشرف وردوده هو
 // القائمة (غير المقروء للفريق أولاً) + المحادثة المفتوحة بحقل ردّ. الخادم: routes/adminSupport.js
+// 🖼️ (١٨ ديسمبر) صور من الطرفين: زرّ إرفاق أو لصق (⌘V)، معاينة قبل الإرسال، Enter يرسل وShift+Enter سطر جديد،
+//    وردود جاهزة. الحسابات المحذوفة لا تظهر (الخادم).
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { getSupportThreads, getSupportThread, sendSupportReply } from '../services/api';
@@ -10,6 +12,13 @@ import Pagination from '../components/Pagination';
 import { formatDateTime } from '../utils/formatters';
 import { getImageUrl, getDefaultAvatar } from '../config';
 import './SupportInbox.css';
+
+const QUICK_REPLIES = [
+    'شكراً لتواصلك، نراجع الأمر ونعود إليك قريباً.',
+    'أرسل لنا لقطة شاشة توضّح المشكلة من فضلك.',
+    'راجعنا الحالة واتخذنا الإجراء المناسب. شكراً لحرصك.',
+    'لم نجد مخالفة في هذه الحالة، ويمكنك حظر المستخدم من ملفه إن أردت.'
+];
 
 const KIND = {
     received: '📥 استلام بلاغ',
@@ -36,7 +45,26 @@ function SupportInbox({ onViewUserDetail, onCountChange }) {
     const [thread, setThread] = useState(null);
     const [text, setText] = useState('');
     const [sending, setSending] = useState(false);
+    const [image, setImage] = useState(null);       // { file, preview }
+    const [viewer, setViewer] = useState(null);      // رابط الصورة المكبّرة
     const endRef = useRef(null);
+    const fileRef = useRef(null);
+    const inputRef = useRef(null);
+
+    const attach = (file) => {
+        if (!file || !/^image\//.test(file.type)) return;
+        if (file.size > 8 * 1024 * 1024) { showToast('الصورة أكبر من 8MB', 'error'); return; }
+        setImage(prev => { if (prev) URL.revokeObjectURL(prev.preview); return { file, preview: URL.createObjectURL(file) }; });
+    };
+    const clearImage = () => setImage(prev => { if (prev) URL.revokeObjectURL(prev.preview); return null; });
+
+    // الحقل يكبر مع النصّ حتى 6 أسطر
+    useEffect(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.style.height = 'auto';
+        el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+    }, [text]);
 
     const loadList = useCallback(async () => {
         try {
@@ -58,7 +86,7 @@ function SupportInbox({ onViewUserDetail, onCountChange }) {
     }, [onCountChange, showToast]);
 
     useEffect(() => { loadList(); }, [loadList]);
-    useEffect(() => { if (openId) { setThread(null); loadThread(openId).then(loadList); } }, [openId]);
+    useEffect(() => { if (openId) { setThread(null); clearImage(); loadThread(openId).then(loadList); } }, [openId]);
     useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [thread]);
 
     // رسالة جديدة من مستخدم ← حدّث القائمة، والمحادثة إن كانت مفتوحة
@@ -76,12 +104,13 @@ function SupportInbox({ onViewUserDetail, onCountChange }) {
     const send = async (e) => {
         e.preventDefault();
         const t = text.trim();
-        if (!t || !openId || sending) return;
+        if ((!t && !image) || !openId || sending) return;
         setSending(true);
         try {
-            const res = await sendSupportReply(openId, t);
+            const res = await sendSupportReply(openId, t, image?.file || null);
             if (res.success) {
                 setText('');
+                clearImage();
                 setThread(th => th ? { ...th, messages: [...th.messages, res.data.message], seenByUser: false } : th);
                 loadList();
             }
@@ -112,7 +141,7 @@ function SupportInbox({ onViewUserDetail, onCountChange }) {
                             </div>
                             <div className="si-row-preview">
                                 {t.lastMessage?.from === 'user' ? '' : 'الفريق: '}
-                                {t.lastMessage?.text}
+                                {t.lastMessage?.image ? `📷 ${t.lastMessage.caption || 'صورة'}` : t.lastMessage?.text}
                             </div>
                         </div>
                         {t.unreadForTeam > 0 && <span className="si-badge">{t.unreadForTeam}</span>}
@@ -136,7 +165,7 @@ function SupportInbox({ onViewUserDetail, onCountChange }) {
                         </header>
                         <div className="si-messages">
                             {thread.messages.map(m => (
-                                <div key={m.id} className={`si-msg ${m.from === 'user' ? 'user' : 'team'} ${m.kind !== 'text' ? 'auto' : ''}`}>
+                                <div key={m.id} className={`si-msg ${m.from === 'user' ? 'user' : 'team'} ${m.kind !== 'text' ? 'auto' : ''} ${m.image ? 'has-image' : ''}`}>
                                     {m.kind !== 'text' && (
                                         <div className="si-msg-kind">
                                             {KIND[m.kind] || m.kind}
@@ -145,7 +174,13 @@ function SupportInbox({ onViewUserDetail, onCountChange }) {
                                             {m.penalty && (m.penalty.level ? ` · المستوى ${m.penalty.level}` : ' · إجراء مباشر')}
                                         </div>
                                     )}
-                                    <div className="si-msg-text">{m.text}</div>
+                                    {m.image && (
+                                        <button type="button" className="si-msg-image" onClick={() => setViewer(getImageUrl(m.image.url))}>
+                                            <img src={getImageUrl(m.image.url)} alt="صورة مرفقة" loading="lazy"
+                                                style={m.image.width && m.image.height ? { aspectRatio: `${m.image.width} / ${m.image.height}` } : undefined} />
+                                        </button>
+                                    )}
+                                    {(m.image ? m.caption : m.text) && <div className="si-msg-text">{m.image ? m.caption : m.text}</div>}
                                     <div className="si-msg-time">{formatDateTime(m.createdAt)}</div>
                                 </div>
                             ))}
@@ -154,20 +189,54 @@ function SupportInbox({ onViewUserDetail, onCountChange }) {
                             )}
                             <div ref={endRef} />
                         </div>
-                        <form className="si-compose" onSubmit={send}>
-                            <textarea
-                                value={text}
-                                maxLength={2000}
-                                rows={2}
-                                placeholder="ردّ في «مركز البلاغات» — يصله إشعار"
-                                onChange={(e) => setText(e.target.value)}
-                                onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send(e); }}
-                            />
-                            <button type="submit" disabled={sending || !text.trim()}>{sending ? '…' : 'إرسال'}</button>
+                        <form className="si-compose" onSubmit={send}
+                            onDragOver={(e) => e.preventDefault()}
+                            onDrop={(e) => { e.preventDefault(); attach(e.dataTransfer.files?.[0]); }}>
+                            <div className="si-quick">
+                                {QUICK_REPLIES.map(q => (
+                                    <button type="button" key={q} onClick={() => { setText(q); inputRef.current?.focus(); }}>{q}</button>
+                                ))}
+                            </div>
+                            {image && (
+                                <div className="si-attach-preview">
+                                    <img src={image.preview} alt="" />
+                                    <span>{image.file.name || 'صورة'}</span>
+                                    <button type="button" onClick={clearImage} aria-label="إزالة الصورة">✕</button>
+                                </div>
+                            )}
+                            <div className="si-compose-row">
+                                <button type="button" className="si-attach" title="إرفاق صورة (أو الصقها)" onClick={() => fileRef.current?.click()}>🖼️</button>
+                                <input ref={fileRef} type="file" accept="image/*" hidden
+                                    onChange={(e) => { attach(e.target.files?.[0]); e.target.value = ''; }} />
+                                <textarea
+                                    ref={inputRef}
+                                    value={text}
+                                    maxLength={2000}
+                                    rows={1}
+                                    placeholder="اكتب ردّك… يصل المستخدم إشعار"
+                                    onChange={(e) => setText(e.target.value)}
+                                    onPaste={(e) => {
+                                        const f = [...(e.clipboardData?.files || [])].find(x => /^image\//.test(x.type));
+                                        if (f) { e.preventDefault(); attach(f); }
+                                    }}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) send(e);
+                                    }}
+                                />
+                                <button type="submit" className="si-send" disabled={sending || (!text.trim() && !image)}>
+                                    {sending ? '…' : 'إرسال'}
+                                </button>
+                            </div>
+                            <div className="si-compose-hint">Enter للإرسال · Shift+Enter لسطر جديد · الصق صورة أو اسحبها هنا</div>
                         </form>
                     </>
                 )}
             </section>
+            {viewer && (
+                <div className="si-viewer" onClick={() => setViewer(null)}>
+                    <img src={viewer} alt="" />
+                </div>
+            )}
         </div>
     );
 }

@@ -953,8 +953,16 @@ export const getSupportThread = async (userId) => {
     return response.data;
 };
 
-export const sendSupportReply = async (userId, text) => {
-    const response = await api.post(`/admin/support/${userId}/messages`, { text });
+// image (File) اختيارية ← multipart
+export const sendSupportReply = async (userId, text, image = null) => {
+    if (!image) {
+        const response = await api.post(`/admin/support/${userId}/messages`, { text });
+        return response.data;
+    }
+    const form = new FormData();
+    if (text) form.append('text', text);
+    form.append('image', image);
+    const response = await api.post(`/admin/support/${userId}/messages`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return response.data;
 };
 

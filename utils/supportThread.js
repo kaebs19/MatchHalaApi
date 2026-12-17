@@ -4,6 +4,7 @@
 // (الرسائل التلقائية للبلاغات يرافقها إشعار report_result القائم — لا إشعار مكرّر).
 
 const mongoose = require('mongoose');
+const supportImages = require('./supportImages');
 const SupportThread = require('../models/SupportThread');
 
 const MAX_MESSAGES = 300;        // الأقدم يخرج
@@ -49,12 +50,18 @@ async function reportInfoOf(report) {
     return { category: report.category || null, reportedName };
 }
 
+// 🖼️ نصّ الصورة بلا تعليق — النسخ القديمة تعرض text وحده فلا تظهر فقاعة فارغة؛ الجديدة تعرض caption تحت الصورة
+const IMAGE_PLACEHOLDER = '📷 صورة';
+
 function publicMessage(m) {
+    const imageUrl = m.image?.file ? supportImages.urlFor(m.image.file) : null;
     return {
         id: String(m._id),
         from: m.from,
         kind: m.kind,
-        text: m.text,
+        text: m.text || (imageUrl ? IMAGE_PLACEHOLDER : ''),
+        caption: m.text || '',
+        image: imageUrl ? { url: imageUrl, width: m.image.width || null, height: m.image.height || null } : null,
         reportId: m.report ? String(m.report) : null,
         category: m.reportInfo?.category || null,
         categoryLabel: m.reportInfo?.category ? (CATEGORY_AR[m.reportInfo.category] || null) : null,
@@ -128,19 +135,21 @@ async function postReportUpdate(report, kind, opts = {}) {
     }
 }
 
-/** ردّ نصّي من المشرف — مع push */
-async function postTeamText(userId, text, { adminId = null, reportId = null } = {}) {
+/** ردّ من المشرف (نصّ و/أو صورة) — مع push. image = ناتج supportImages.store */
+async function postTeamText(userId, text, { adminId = null, reportId = null, image = null } = {}) {
     const clean = String(text || '').trim().slice(0, TEAM_TEXT_MAX);
-    if (!clean) return null;
+    if (!clean && !image) return null;
     const saved = await pushMessage(userId, {
         from: 'team', kind: 'text', text: clean, report: reportId || null,
+        ...(image ? { image } : {}),
         admin: adminId, createdAt: new Date()
     });
     try {
         const push = require('../services/pushNotificationService');
+        const body = image ? [IMAGE_PLACEHOLDER, clean].filter(Boolean).join(' · ') : clean;
         await push.sendNotificationToUser(String(userId), {
             title: 'مركز البلاغات',
-            body: clean.length > 120 ? clean.slice(0, 117) + '…' : clean
+            body: body.length > 120 ? body.slice(0, 117) + '…' : body
         }, { type: 'support_message' }, false);
     } catch (_) {}
     return saved;
@@ -250,19 +259,41 @@ function mirrorNotification(userId, notification, type) {
     })();
 }
 
-async function postUserText(userId, text) {
+async function postUserText(userId, text, { image = null } = {}) {
     const clean = String(text || '').trim().slice(0, USER_TEXT_MAX);
-    if (!clean) return null;
-    return pushMessage(userId, { from: 'user', kind: 'text', text: clean, createdAt: new Date() });
+    if (!clean && !image) return null;
+    return pushMessage(userId, { from: 'user', kind: 'text', text: clean, ...(image ? { image } : {}), createdAt: new Date() });
+}
+
+/** رسائل المستخدم بعد «حذف المحادثة» (userClearedAt) — المشرف يرى الكلّ */
+function visibleToUser(thread) {
+    const cleared = thread?.userClearedAt ? new Date(thread.userClearedAt).getTime() : 0;
+    return (thread?.messages || []).filter(m => !cleared || new Date(m.createdAt).getTime() > cleared);
 }
 
 async function summaryFor(userId) {
-    const t = await SupportThread.findOne({ user: userId }, { messages: { $slice: -1 }, unreadForUser: 1, lastMessageAt: 1 }).lean();
-    if (!t || !t.messages?.length) return null;
-    return { unread: t.unreadForUser || 0, lastMessage: publicMessage(t.messages[0]), lastMessageAt: t.lastMessageAt };
+    const t = await SupportThread.findOne({ user: userId }, { messages: { $slice: -1 }, unreadForUser: 1, lastMessageAt: 1, userClearedAt: 1 }).lean();
+    const last = visibleToUser(t)[0];
+    if (!last) return null;
+    return { unread: t.unreadForUser || 0, lastMessage: publicMessage(last), lastMessageAt: t.lastMessageAt };
+}
+
+/** 🗑️ «حذف المحادثة» من قائمة المستخدم — تعود مع أول رسالة جديدة من الفريق */
+async function clearForUser(userId) {
+    await SupportThread.updateOne({ user: userId }, { $set: { userClearedAt: new Date(), unreadForUser: 0 } });
+}
+
+/** حذف الحساب: تختفي من اللوحة وتُمحى صوره (النصّ يبقى سجلّاً للإشراف) */
+async function purgeUser(userId) {
+    const t = await SupportThread.findOne({ user: userId }, { 'messages.image.file': 1 }).lean();
+    if (!t) return 0;
+    const files = (t.messages || []).map(m => m.image?.file).filter(Boolean);
+    files.forEach(f => supportImages.removeFile(f));
+    await SupportThread.updateOne({ user: userId }, { $set: { userDeleted: true, unreadForTeam: 0 }, $unset: { 'messages.$[].image': '' } });
+    return files.length;
 }
 
 module.exports = {
-    postReportUpdate, postTeamText, postUserText, postPenalty, postNotice, postOfficialWarning, mirrorNotification, MIRROR_TYPES, summaryFor, publicMessage, autoText,
+    postReportUpdate, postTeamText, postUserText, postPenalty, clearForUser, purgeUser, visibleToUser, IMAGE_PLACEHOLDER, postNotice, postOfficialWarning, mirrorNotification, MIRROR_TYPES, summaryFor, publicMessage, autoText,
     USER_TEXT_MAX, TEAM_TEXT_MAX, CATEGORY_AR, isValidId: (id) => mongoose.isValidObjectId(id)
 };

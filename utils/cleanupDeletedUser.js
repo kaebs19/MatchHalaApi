@@ -126,6 +126,13 @@ async function cleanupDeletedUser(userId, userDoc = null) {
         console.error('⚠️ فشل حذف أرشيف القصص:', e.message);
     }
 
+    // ── 7. «مركز البلاغات»: يختفي من اللوحة وتُمحى صوره ──
+    try {
+        counts.supportImages = await require('./supportThread').purgeUser(userId);
+    } catch (e) {
+        console.error('⚠️ فشل تنظيف مركز البلاغات:', e.message);
+    }
+
     console.log(`🧹 cleanupDeletedUser(${userId}):`, JSON.stringify(counts));
     return counts;
 }

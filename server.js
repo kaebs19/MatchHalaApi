@@ -167,8 +167,9 @@ app.use(cors({
 }));
 
 // 4. Rate Limiting - منع الهجمات بالطلبات المتكررة
+// 🖼️ وصور «مركز البلاغات» (utils/supportImages.js) — الرابط موقَّع، بلا توكن
 const isSignedArchiveImage = (req) =>
-    req.method === 'GET' && /\/mobile\/stories\/archive\/[0-9a-f]{24}\/image$/.test(String(req.originalUrl || '').split('?')[0]) && typeof req.query?.t === 'string';
+    req.method === 'GET' && /\/mobile\/stories\/archive\/[0-9a-f]{24}\/image$|\/api\/support-image\/sup-[0-9]+-[0-9a-f]{24}\.jpg$/.test(String(req.originalUrl || '').split('?')[0]) && typeof req.query?.t === 'string';
 const limiter = rateLimit({
     windowMs: 5 * 60 * 1000, // 5 دقائق
     max: parseInt(process.env.RATE_LIMIT_MAX) || 2000,
@@ -400,6 +401,7 @@ app.use('/api/admob', require('./routes/rewardCallbacks').admob);
 app.use('/api/admin/stories', require('./routes/adminStories'));
 // 💬 محادثات «فريق هلا» (ردود البلاغات — utils/supportThread.js)
 app.use('/api/admin/support', require('./routes/adminSupport'));
+app.get('/api/support-image/:file', require('./utils/supportImages').serve);
 app.use('/api/admin/money-requests', require('./routes/adminMoneyRequests'));
 app.use('/api/admin/stickers', require('./routes/adminStickers'));
 app.use('/api/admin/removal-requests', require('./routes/adminRemovalRequests'));
