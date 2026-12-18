@@ -12,7 +12,7 @@ const { protect } = require('../../middleware/auth');
 const { getFullUrl, getBlockState, isUserFullyBanned } = require('./helpers');
 const { checkBannedWords } = require('../bannedWords');
 const { detectExternalPromotion } = require('../../utils/externalPromotionDetector');
-const { areFriends } = require('../../utils/storyAudience');
+const { areFriends, isCloseFriendOf } = require('../../utils/storyAudience');
 const storyArchive = require('../../utils/storyArchive');
 
 const HIGHLIGHT_MAX = { free: 3, premium: 20 };
@@ -54,12 +54,13 @@ function serializeStory(story, ownerId, { owner }) {
 }
 
 /** القصص الظاهرة من مجموعة، بترتيبها. owner يرى المحجوبة */
-async function visibleStories(highlight, { owner, friend }) {
+async function visibleStories(highlight, { owner, friend, close }) {
     if (!highlight.stories?.length) return [];
     const extra = {
         _id: { $in: highlight.stories },
         ...(owner ? {} : { heldAt: null }),
-        ...(owner || friend ? {} : { audience: { $ne: 'friends' } })
+        // «الأصدقاء» لأصدقائه، و«المقرّبون» لقائمته منهم (utils/storyAudience.js)
+        ...(owner ? {} : !friend ? { audience: { $nin: ['friends', 'close'] } } : close ? {} : { audience: { $ne: 'close' } })
     };
     const rows = await Story.find(usableFilter(highlight.user, extra)).lean();
     const byId = new Map(rows.map(r => [String(r._id), r]));
@@ -197,7 +198,8 @@ async function viewerAccess(req, ownerId) {
     if (!owner || isUserFullyBanned(owner)) return { ok: false };
     const block = await getBlockState(req.user._id, ownerId);
     if (block.blocked) return { ok: false };
-    return { ok: true, owner: false, friend: await areFriends(ownerId, req.user._id) };
+    const friend = await areFriends(ownerId, req.user._id);
+    return { ok: true, owner: false, friend, close: friend && (await isCloseFriendOf(ownerId, req.user._id)) };
 }
 
 // @route   GET /api/mobile/users/:userId/highlights — أغلفة المجموعات الظاهرة لي

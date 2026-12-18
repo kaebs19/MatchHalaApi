@@ -73,8 +73,25 @@ const storySchema = new mongoose.Schema({
         }, { _id: false }),
         default: undefined
     },
-    // 👥 من يراها: everyone أو friends (utils/storyAudience.js)
-    audience: { type: String, enum: ['everyone', 'friends'], default: 'everyone' },
+    // 🎵 ملصق أغنية (Apple Music، معاينة 30ث تُشغَّل بالضغط فقط) — البيانات من iTunes Lookup (utils/storyChain.js)
+    music: {
+        type: new mongoose.Schema({
+            trackId: String, title: String, artist: String, artwork: String, preview: String, url: String,
+            x: Number, y: Number, size: Number
+        }, { _id: false }),
+        default: undefined
+    },
+    // 🔗 «أضف قصتك» — السلسلة (models/StoryChain) وعبارتها وموضع الملصق
+    chain: {
+        type: new mongoose.Schema({
+            id: { type: mongoose.Schema.Types.ObjectId, ref: 'StoryChain' },
+            prompt: { type: String, maxlength: 60 },
+            x: Number, y: Number, size: Number
+        }, { _id: false }),
+        default: undefined
+    },
+    // 👥 من يراها: everyone أو friends أو close «المقرّبون» (utils/storyAudience.js)
+    audience: { type: String, enum: ['everyone', 'friends', 'close'], default: 'everyone' },
     width: { type: Number, default: null },
     height: { type: Number, default: null },
     status: {
@@ -120,5 +137,7 @@ const storySchema = new mongoose.Schema({
 // القصص النشطة لمستخدم (البروفايل، الحدّ)، والكنس
 storySchema.index({ user: 1, status: 1, expiresAt: 1 });
 storySchema.index({ status: 1, expiresAt: 1 });
+// 🔗 قصص سلسلة «أضف قصتك» (متناثر: قلّة من القصص فيها)
+storySchema.index({ 'chain.id': 1, createdAt: -1 }, { sparse: true });
 
 module.exports = mongoose.model('Story', storySchema);

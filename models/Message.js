@@ -58,7 +58,9 @@ const messageSchema = new mongoose.Schema({
             text: { type: String, default: null },
             background: { type: Number, default: null },
             imageUrl: { type: String, default: null },
-            expiresAt: { type: Date }
+            expiresAt: { type: Date },
+            // 📤 أُرسلت القصة في المحادثة (ليست ردّاً عليها) — owner قد يكون طرفاً ثالثاً
+            shared: { type: Boolean, default: undefined }
         }, { _id: false }),
         default: undefined
     },

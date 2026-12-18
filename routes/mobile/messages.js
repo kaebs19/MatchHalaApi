@@ -18,7 +18,7 @@ const { checkMultiMessageLetters, clearLetterBuffer } = require('../../utils/mul
 const { getFullUrl, getBestUserImage, getUserImage, uploadMessageImage, uploadMessageAudio, uploadMessageVideo, isUserFullyBanned, blockGuardForConversation, isOtherParticipantDeleted, isUserSocketConnected, markMessageDelivered } = require('./helpers');
 const { clientSupports } = require('../../utils/versionCompare');
 const Settings = require('../../models/Settings');
-const { buildStoryRef, STORY_UNAVAILABLE } = require('../../utils/storyReply');
+const { buildStoryRef, buildSharedStoryRef, STORY_UNAVAILABLE } = require('../../utils/storyReply');
 
 // ==========================================
 // نظام الرسائل
@@ -311,10 +311,14 @@ router.post('/messages/send', protect, spamCheckMiddleware, async (req, res) => 
 
         // ↩️ ردّ على قصة الطرف الآخر — نصّ فقط، والقصة يجب أن تكون له وما زالت ظاهرة.
         //    النصّ يمرّ بعدها على كل فلاتر الرسالة العادية (الترويج، الكلمات المحظورة…).
+        //    shareStory: 📤 إرسال قصة (لأي صاحب) — يراها الطرفان معاً، وإلا 410
         let storyRef = null;
         if (storyId) {
             const other = conversation.participants.find(p => p._id.toString() !== req.user._id.toString());
-            storyRef = type === 'text' ? await buildStoryRef(storyId, other?._id, req.user._id) : null;
+            const sharing = req.body.shareStory === true || req.body.shareStory === '1';
+            storyRef = type !== 'text' ? null
+                : sharing ? await buildSharedStoryRef(storyId, req.user._id, other?._id)
+                : await buildStoryRef(storyId, other?._id, req.user._id);
             if (!storyRef) return res.status(410).json(STORY_UNAVAILABLE);
         }
 
@@ -495,7 +499,7 @@ router.post('/messages/send', protect, spamCheckMiddleware, async (req, res) => 
         }
 
         let message = await Message.create(messageData);
-        if (storyRef) require('../../utils/storyInsights').countReply(storyRef, messageData.content);
+        if (storyRef && !storyRef.shared) require('../../utils/storyInsights').countReply(storyRef, messageData.content);
 
         // ════════════════════════════════════════════════════════════════
         // 🔍 Multi-Message Letter Detection (Anti-Evasion)
@@ -786,14 +790,14 @@ router.post('/messages/send', protect, spamCheckMiddleware, async (req, res) => 
                     recipient._id,
                     req.user.name,
                     // ↩️ الردّ على القصة يُعرَّف في الإشعار — وstoryReply للتطبيق (شكل البانر)
-                    storyRef ? `↩️ ردّ على قصتك: ${preview}` : preview,
+                    storyRef?.shared ? `📤 أرسل لك قصة: ${preview}` : storyRef ? `↩️ ردّ على قصتك: ${preview}` : preview,
                     conversationId,
                     getBestUserImage(req.user),
                     req.user._id,
                     message._id,
                     {
                         isText: type === 'text',
-                        ...(storyRef ? { data: { storyReply: '1', ...(storyRef.imageUrl ? { storyImage: storyRef.imageUrl } : {}) } } : {})
+                        ...(storyRef ? { data: { ...(storyRef.shared ? { storyShare: '1' } : { storyReply: '1' }), ...(storyRef.imageUrl ? { storyImage: storyRef.imageUrl } : {}) } } : {})
                     }
                 );
             } else {

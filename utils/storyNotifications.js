@@ -51,7 +51,12 @@ async function notifyFriendsOfStory(story, author) {
         $or: [{ requester: author._id }, { recipient: author._id }]
     }).select('requester recipient').lean();
     const authorId = String(author._id);
-    const friendIds = links.map(l => (String(l.requester) === authorId ? l.recipient : l.requester));
+    let friendIds = links.map(l => (String(l.requester) === authorId ? l.recipient : l.requester));
+    // 💚 قصة «المقرّبون» تُشعر قائمتها وحدها
+    if (story.audience === 'close') {
+        const close = new Set((author.closeFriends || []).map(String));
+        friendIds = friendIds.filter(id => close.has(String(id)));
+    }
     if (friendIds.length === 0) return 0;
 
     const blocked = (author.blockedUsers || []).map(String);

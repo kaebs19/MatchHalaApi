@@ -476,6 +476,10 @@ const userSchema = new mongoose.Schema({
     // 📸 مستخدمون أخفيتُ قصصهم (كتم): لا حلقة لهم في القوائم وشريط الأصدقاء. قصصهم تبقى من بروفايلهم
     storyMutedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
 
+    // 💚 «المقرّبون» (١٨ ديسمبر): من أصدقائي — يرون قصص audience: 'close' (utils/storyAudience.js).
+    //    غائب لمن لا قائمة له (يُحذف بـ $unset حين تفرغ) فيبقى الفهرس المتناثر صغيراً
+    closeFriends: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
+
     // 🙈 «لست مهتماً» من البحث (الضغط المطوّل): لا يظهرون في نتائجي ومقترحيّ — يتراجع من الإعدادات.
     //    ليس حظراً: الطرف الآخر لا يعلم، والمحادثة والقصص والاكتشاف كما هي. السقف 1000 (الأقدم يسقط).
     searchHiddenUsers: [{
@@ -761,6 +765,8 @@ userSchema.methods.generateResetToken = function() {
 
 // Indexes للبحث السريع
 userSchema.index({ name: 'text' });
+// 💚 من وضعني في «المقرّبون» — للقوائم (audienceClause)
+userSchema.index({ closeFriends: 1 }, { sparse: true });
 userSchema.index({ gender: 1, country: 1 });
 userSchema.index({ isOnline: -1, lastLogin: -1 });
 // ✅ email index handled automatically by 'unique: true' on field

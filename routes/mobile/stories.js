@@ -17,10 +17,12 @@ const { getFullUrl, getBlockState, isUserFullyBanned } = require('./helpers');
 const { checkBannedWords } = require('../bannedWords');
 const { detectExternalPromotion } = require('../../utils/externalPromotionDetector');
 const { notifyStoryScreenshot, notifyFriendsOfStory } = require('../../utils/storyNotifications');
-const { audienceClause, canSeeAudience, areFriends, parseAudience, friendIdsOf } = require('../../utils/storyAudience');
+const { audienceClause, ownerAudienceFilter, canSeeAudience, areFriends, parseAudience, friendIdsOf, CLOSE_FRIENDS_MAX } = require('../../utils/storyAudience');
 const { blockIfNude } = require('../../utils/nudity');
 const storyArchive = require('../../utils/storyArchive');
 const storyStickers = require('../../utils/storyStickers');
+const storyChain = require('../../utils/storyChain');
+const StoryChain = require('../../models/StoryChain');
 
 // القصص النشطة: 5 مجاناً (كانت 3 حتى ٢٨ نوفمبر — طلب المالك)، 10 لمشترك هلا+
 const STORY_MAX_ACTIVE = { free: 5, premium: 10 };
@@ -95,11 +97,24 @@ const serialize = (story, { owner = false, viewed = false, myReaction = null, my
     poll: serializePoll(story.poll, { owner, myVote }),
     askBox: story.askBox?.prompt ? story.askBox : undefined,
     ...storyStickers.serializeStickers(story, { owner, view: myView }),
+    music: story.music?.trackId ? story.music : undefined,
+    // count يُضاف بعد التسلسل (withChainCounts) — عدد من شاركوا في السلسلة
+    chain: story.chain?.id ? { id: story.chain.id, prompt: story.chain.prompt, x: story.chain.x, y: story.chain.y, size: story.chain.size } : undefined,
     audience: story.audience || 'everyone',
     ...(owner
         ? { viewCount: story.viewCount || 0, screenshotCount: story.screenshotCount || 0, reactionCount: story.reactionCount || 0, held: !!story.heldAt, heldReason: story.heldAt ? (story.heldReason || 'reports') : undefined }
         : { viewed, myReaction })
 });
+
+/** 🔗 عدد المشاركين لكل سلسلة في القائمة — استعلام واحد */
+async function withChainCounts(list) {
+    const chainIds = [...new Set(list.filter(s => s.chain?.id).map(s => String(s.chain.id)))];
+    if (!chainIds.length) return list;
+    const chains = await StoryChain.find({ _id: { $in: chainIds } }).select('count').lean();
+    const counts = new Map(chains.map(c => [String(c._id), c.count || 1]));
+    list.forEach(s => { if (s.chain?.id) s.chain.count = counts.get(String(s.chain.id)) || 1; });
+    return list;
+}
 
 // 🗂️ التطبيق الجديد يرسل archive=1 حسب إعداد المستخدم — القديم لا يرسل فلا تُحفظ قصته
 const wantsArchive = (body) => body?.archive === '1' || body?.archive === true;
@@ -155,6 +170,14 @@ router.post('/stories', protect, receiveStoryImage, async (req, res) => {
             unlinkQuiet(uploaded);
             return res.status(stickers.error.status).json({ success: false, message: stickers.error.message, code: stickers.error.code });
         }
+        // 🎵 أغنية و🔗 «أضف قصتك»
+        const music = await storyChain.parseMusic(req.body);
+        const chain = music.error ? {} : await storyChain.parseChain(req.body, textBlocked, BLOCKED_TEXT);
+        const extraError = music.error || chain.error;
+        if (extraError) {
+            unlinkQuiet(uploaded);
+            return res.status(extraError.status).json({ success: false, message: extraError.message, code: extraError.code });
+        }
 
         // 🛡️ كشف العُري على خادمنا (utils/nudity) — المكشوف يُمنع ويُحفظ للمراجعة
         // ⏸ اشتباه العُري لا يرفض: القصة تُنشر محجوبة عن الآخرين حتى يراجعها المشرف (utils/nudity/review.js)
@@ -188,6 +211,7 @@ router.post('/stories', protect, receiveStoryImage, async (req, res) => {
             ...(stickers.quiz ? { quiz: stickers.quiz } : {}),
             ...(stickers.slider ? { slider: stickers.slider } : {}),
             ...(stickers.countdown ? { countdown: stickers.countdown } : {}),
+            ...(music.music ? { music: music.music } : {}),
             audience: parseAudience(req.body?.audience),
             ownerArchive: wantsArchive(req.body),
             width: info.width,
@@ -195,6 +219,13 @@ router.post('/stories', protect, receiveStoryImage, async (req, res) => {
             expiresAt: new Date(Date.now() + STORY_TTL_MS),
             ...(nudity?.held ? { heldAt: new Date(), heldReason: 'nudity' } : {})
         });
+        if (chain.chain) {
+            const attached = await storyChain.attachChain(chain.chain, story, req.user._id).catch(e => { console.error('🔗 سلسلة القصة:', e.message); return null; });
+            if (attached) {
+                story.chain = attached;
+                await Story.updateOne({ _id: story._id }, { $set: { chain: attached } });
+            }
+        }
         if (nudity?.held) {
             if (nudity.blockedImageId) {
                 await require('../../models/BlockedImage').updateOne({ _id: nudity.blockedImageId }, { $set: { story: story._id } });
@@ -205,7 +236,7 @@ router.post('/stories', protect, receiveStoryImage, async (req, res) => {
 
         res.status(201).json({
             success: true,
-            data: { story: serialize(story, { owner: true }), active: activeCount + 1, max: maxStoriesFor(req.user), freeMax: STORY_MAX_ACTIVE.free, premiumMax: STORY_MAX_ACTIVE.premium }
+            data: { story: (await withChainCounts([serialize(story.toObject ? story.toObject() : story, { owner: true })]))[0], active: activeCount + 1, max: maxStoriesFor(req.user), freeMax: STORY_MAX_ACTIVE.free, premiumMax: STORY_MAX_ACTIVE.premium }
         });
     } catch (error) {
         unlinkQuiet(uploaded);
@@ -358,7 +389,7 @@ router.get('/stories/me', protect, async (req, res) => {
         const stories = await Story.find(activeFilter({ user: req.user._id })).sort({ createdAt: 1 }).lean();
         res.json({
             success: true,
-            data: { stories: stories.map(s => serialize(s, { owner: true })), max: maxStoriesFor(req.user), freeMax: STORY_MAX_ACTIVE.free, premiumMax: STORY_MAX_ACTIVE.premium }
+            data: { stories: await withChainCounts(stories.map(s => serialize(s, { owner: true }))), max: maxStoriesFor(req.user), freeMax: STORY_MAX_ACTIVE.free, premiumMax: STORY_MAX_ACTIVE.premium }
         });
     } catch (error) {
         console.error('خطأ في جلب قصصي:', error);
@@ -388,8 +419,8 @@ router.get('/users/:userId/stories', protect, async (req, res) => {
             }
         }
 
-        // صاحبها يرى المحجوبة (مع held)، وغيره لا — و«الأصدقاء فقط» لأصدقائه وحدهم
-        const audience = isOwner || (await areFriends(userId, req.user._id)) ? {} : { audience: { $ne: 'friends' } };
+        // صاحبها يرى المحجوبة (مع held)، وغيره لا — و«الأصدقاء فقط» لأصدقائه، و«المقرّبون» لقائمته
+        const audience = await ownerAudienceFilter(userId, req.user._id);
         const stories = await Story.find((isOwner ? activeFilter : visibleFilter)({ user: userId, ...audience })).sort({ createdAt: 1 }).lean();
         let viewedSet = new Set();
         const reactionMap = new Map();
@@ -410,13 +441,13 @@ router.get('/users/:userId/stories', protect, async (req, res) => {
         res.json({
             success: true,
             data: {
-                stories: stories.map(s => serialize(s, {
+                stories: await withChainCounts(stories.map(s => serialize(s, {
                     owner: isOwner,
                     viewed: viewedSet.has(String(s._id)),
                     myReaction: reactionMap.get(String(s._id)) || null,
                     myVote: voteMap.has(String(s._id)) ? voteMap.get(String(s._id)) : null,
                     myView: viewMap.get(String(s._id)) || null
-                })),
+                }))),
                 muted
             }
         });
@@ -448,7 +479,8 @@ router.get('/stories/feed', protect, async (req, res) => {
                 latest: { $max: '$createdAt' },
                 views: { $sum: '$viewCount' },
                 reactions: { $sum: '$reactionCount' },
-                reports: { $sum: '$reportCount' }
+                reports: { $sum: '$reportCount' },
+                close: { $max: { $cond: [{ $eq: ['$audience', 'close'] }, 1, 0] } }
             } },
             { $sort: { latest: -1 } },
             { $limit: FEED_CANDIDATES }
@@ -495,6 +527,7 @@ router.get('/stories/feed', protect, async (req, res) => {
                 u,
                 count: g.storyIds.length,
                 hasUnseen: g.storyIds.some(id => !seenSet.has(String(id))),
+                close: g.close === 1,
                 score
             };
         })
@@ -511,7 +544,8 @@ router.get('/stories/feed', protect, async (req, res) => {
                     isPremium: isPremiumActive(r.u),
                     isVerified: !!r.u.verification?.isVerified,
                     count: r.count,
-                    hasUnseen: r.hasUnseen
+                    hasUnseen: r.hasUnseen,
+                    ...(r.close ? { close: true } : {})
                 }))
             }
         });
@@ -537,7 +571,7 @@ router.post('/stories/status', protect, async (req, res) => {
         const objectIds = ids.map(id => new mongoose.Types.ObjectId(id));
         const grouped = await Story.aggregate([
             { $match: visibleFilter({ user: { $in: objectIds }, ...(await audienceClause(req.user._id)) }) },
-            { $group: { _id: '$user', storyIds: { $push: '$_id' } } }
+            { $group: { _id: '$user', storyIds: { $push: '$_id' }, close: { $max: { $cond: [{ $eq: ['$audience', 'close'] }, 1, 0] } } } }
         ]);
         if (!grouped.length) return res.json({ success: true, data: { statuses: {} } });
 
@@ -564,13 +598,96 @@ router.post('/stories/status', protect, async (req, res) => {
         for (const g of visible) {
             statuses[String(g._id)] = {
                 count: g.storyIds.length,
-                hasUnseen: g.storyIds.some(id => !seenSet.has(String(id)))
+                hasUnseen: g.storyIds.some(id => !seenSet.has(String(id))),
+                // 💚 فيها قصة «للمقرّبين» ← حلقة خضراء
+                ...(g.close === 1 ? { close: true } : {})
             };
         }
         res.json({ success: true, data: { statuses } });
     } catch (error) {
         console.error('خطأ في حالة القصص:', error);
         res.status(500).json({ success: false, message: 'فشل جلب حالة القصص' });
+    }
+});
+
+// @route   GET /api/mobile/stories/chains/:chainId
+// @desc    🔗 «أضف قصتك»: العبارة والعدد ومن شارك بقصص نشطة أراها (الجمهور والحظر والمكتومون كالخلاصة)
+// @access  Private
+router.get('/stories/chains/:chainId', protect, async (req, res) => {
+    try {
+        const { chainId } = req.params;
+        if (!mongoose.isValidObjectId(chainId)) return res.status(400).json({ success: false, message: 'معرّف غير صالح' });
+        const chain = await StoryChain.findById(chainId).lean();
+        if (!chain) return res.status(404).json({ success: false, message: 'انتهت هذه السلسلة', code: 'STORY_CHAIN_GONE' });
+
+        const me = String(req.user._id);
+        const rows = await Story.find(visibleFilter({ 'chain.id': chain._id, ...(await audienceClause(req.user._id)) }))
+            .sort({ createdAt: -1 }).limit(200).select('user createdAt').lean();
+        const ownerIds = [...new Set(rows.map(r => String(r.user)))];
+        const owners = ownerIds.length ? await User.find({ _id: { $in: ownerIds } })
+            .select('name profileImage isActive bannedWords suspension blockedUsers').lean() : [];
+        const myBlocked = new Set((req.user.blockedUsers || []).map(String));
+        const ok = new Map(owners
+            .filter(u => u.isActive !== false && !isUserFullyBanned(u) && !myBlocked.has(String(u._id))
+                && !(u.blockedUsers || []).some(b => String(b) === me))
+            .map(u => [String(u._id), u]));
+        const seenOwners = new Set();
+        const participants = [];
+        for (const r of rows) {
+            const id = String(r.user);
+            if (!ok.has(id) || seenOwners.has(id)) continue;
+            seenOwners.add(id);
+            const u = ok.get(id);
+            participants.push({ storyId: r._id, user: { _id: u._id, name: u.name, profileImage: getFullUrl(u.profileImage) } });
+            if (participants.length >= 50) break;
+        }
+        res.json({ success: true, data: { id: chain._id, prompt: chain.prompt, count: chain.count || 1, participants } });
+    } catch (error) {
+        console.error('خطأ في سلسلة القصة:', error);
+        res.status(500).json({ success: false, message: 'فشل جلب السلسلة' });
+    }
+});
+
+// 💚 «المقرّبون» — قائمة صاحب القصص من أصدقائه (قصص audience: 'close')
+const closeFriendsView = async (userId) => {
+    const me = await User.findById(userId).select('closeFriends').lean();
+    const ids = me?.closeFriends || [];
+    if (!ids.length) return [];
+    // من لم يعد صديقاً أو صار غير نشط لا يُعرض (ولا يرى القصص — canSeeAudience يشترط الصداقة)
+    const friends = new Set((await friendIdsOf(userId)).map(String));
+    const users = await User.find({ _id: { $in: ids.filter(id => friends.has(String(id))) }, isActive: { $ne: false } })
+        .select('name profileImage').lean();
+    return users.map(u => ({ _id: u._id, name: u.name, profileImage: getFullUrl(u.profileImage) }));
+};
+
+// @route   GET /api/mobile/stories/close-friends
+// @access  Private
+router.get('/stories/close-friends', protect, async (req, res) => {
+    try {
+        res.json({ success: true, data: { users: await closeFriendsView(req.user._id), max: CLOSE_FRIENDS_MAX } });
+    } catch (error) {
+        console.error('خطأ في جلب المقرّبين:', error);
+        res.status(500).json({ success: false, message: 'فشل جلب القائمة' });
+    }
+});
+
+// @route   PUT /api/mobile/stories/close-friends  { userIds: [...] } — تستبدل القائمة؛ الأصدقاء المقبولون وحدهم
+// @access  Private
+router.put('/stories/close-friends', protect, async (req, res) => {
+    try {
+        const raw = Array.isArray(req.body?.userIds) ? req.body.userIds : null;
+        if (!raw) return res.status(400).json({ success: false, message: 'قائمة غير صالحة', code: 'CLOSE_FRIENDS_INVALID' });
+        const wanted = [...new Set(raw.map(String))].filter(id => mongoose.isValidObjectId(id) && id !== String(req.user._id));
+        if (wanted.length > CLOSE_FRIENDS_MAX) {
+            return res.status(400).json({ success: false, message: `حتى ${CLOSE_FRIENDS_MAX} شخصاً`, code: 'CLOSE_FRIENDS_LIMIT' });
+        }
+        const friends = new Set((await friendIdsOf(req.user._id)).map(String));
+        const ids = wanted.filter(id => friends.has(id)).map(id => new mongoose.Types.ObjectId(id));
+        await User.updateOne({ _id: req.user._id }, ids.length ? { $set: { closeFriends: ids } } : { $unset: { closeFriends: 1 } });
+        res.json({ success: true, data: { users: await closeFriendsView(req.user._id), max: CLOSE_FRIENDS_MAX } });
+    } catch (error) {
+        console.error('خطأ في حفظ المقرّبين:', error);
+        res.status(500).json({ success: false, message: 'فشل حفظ القائمة' });
     }
 });
 
