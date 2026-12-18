@@ -51,7 +51,9 @@ async function checkNoisy(field, value) {
 
     let count = 0;
     try {
-        count = await User.countDocuments({ [field]: value });
+        // $type: الفهرس جزئي ({ $type: 'string' }) ولا يُستعمل لمساواة مجرّدة — كان يمسح كل المستخدمين
+        //   (~850 مرة/يوم، 285ms). القيمة نصّ دائماً (الفحص أعلاه) فالنتيجة نفسها.
+        count = await User.countDocuments({ [field]: { $eq: value, $type: 'string' } });
     } catch (err) {
         // فشل الاستعلام → نعتبرها غير ضوضائية (fail-open) لتجنب تعطيل الفحص
         console.error('[fpNoise] countDocuments error:', err.message);
