@@ -18,17 +18,8 @@ module.exports = {
       restart_delay: 3000,
       exp_backoff_restart_delay: 100
     },
-    {
-      // ✅ كرون لإلغاء الاشتراكات المنتهية تلقائياً — يشتغل كل ساعة
-      name: 'matchhala-expire-premium',
-      script: 'scripts/expirePremiumSubscriptions.js',
-      cron_restart: '0 * * * *', // كل ساعة عند الدقيقة 0
-      autorestart: false,
-      watch: false,
-      env: {
-        NODE_ENV: 'production'
-      }
-    },
+    // إلغاء الاشتراكات المنتهية (scripts/expirePremiumSubscriptions.js) يعمل من crontab الخادم كل ساعة —
+    // لا تُعِده هنا: كان يعمل من المكانين معاً في الثانية نفسها.
     {
       // ✅ كرون لتصحيح isOnline=true الـ stale — يشتغل كل 5 دقائق
       // لو lastLogin > 15 دقيقة → isOnline=false
